@@ -77,6 +77,11 @@ class Store:
         self.lock = threading.RLock()
         self.clock = clock
         self.org_rules = org_rules  # validation and duplicate rules, as in a real org
+        # In-memory cache and indexes, so the clone stays fast at load-test volumes. SQLite remains the
+        # source of truth; every write goes to both.
+        self._recs: dict[str, dict[str, tuple[dict, bool]]] = {}
+        self._ext: dict[str, dict[str, str]] = {}         # obj -> External_Id__c -> Id (live records)
+        self._email: dict[str, dict[str, set]] = {}       # obj -> lower(email) -> {Id} (live records)
         self._init()
 
     # ------------------------------------------------------------------ schema
@@ -113,6 +118,9 @@ class Store:
 
     def reset(self) -> None:
         with self.lock:
+            self._recs.clear()
+            self._ext.clear()
+            self._email.clear()
             self.conn.executescript("DELETE FROM records; DELETE FROM idempotency; DELETE FROM api_log;")
             self.conn.commit()
 
@@ -206,29 +214,55 @@ class Store:
     def _row_to_record(self, row: sqlite3.Row) -> dict:
         return json.loads(row["data"])
 
+    def _load(self, obj: str) -> dict[str, tuple[dict, bool]]:
+        if obj not in self._recs:
+            with self.lock:
+                rows = self.conn.execute("SELECT * FROM records WHERE object = ?", (obj,)).fetchall()
+            self._recs[obj], self._ext[obj], self._email[obj] = {}, {}, {}
+            for r in rows:
+                self._index(obj, self._row_to_record(r), bool(r["is_deleted"]))
+        return self._recs[obj]
+
+    def _index(self, obj: str, rec: dict, deleted: bool) -> None:
+        recs = self._recs.setdefault(obj, {})
+        old = recs.get(rec["Id"])
+        if old:
+            o = old[0]
+            if o.get("External_Id__c") and self._ext[obj].get(o["External_Id__c"]) == rec["Id"]:
+                del self._ext[obj][o["External_Id__c"]]
+            if o.get("Email"):
+                self._email[obj].get(o["Email"].lower(), set()).discard(rec["Id"])
+        recs[rec["Id"]] = (dict(rec), deleted)
+        if not deleted:
+            if rec.get("External_Id__c"):
+                self._ext.setdefault(obj, {})[rec["External_Id__c"]] = rec["Id"]
+            if rec.get("Email"):
+                self._email.setdefault(obj, {}).setdefault(rec["Email"].lower(), set()).add(rec["Id"])
+
     def get(self, obj: str, record_id: str, include_deleted: bool = False) -> dict | None:
-        with self.lock:
-            row = self.conn.execute(
-                "SELECT * FROM records WHERE id = ? AND object = ?", (record_id, obj)
-            ).fetchone()
-        if row is None or (row["is_deleted"] and not include_deleted):
+        hit = self._load(obj).get(record_id)
+        if hit is None or (hit[1] and not include_deleted):
             return None
-        return self._row_to_record(row)
+        return dict(hit[0])
 
     def find_by(self, obj: str, field: str, value: Any) -> dict | None:
+        self._load(obj)
+        if field == "External_Id__c":
+            rid = self._ext[obj].get(value)
+            return self.get(obj, rid) if rid else None
         for rec in self.all(obj):
             if rec.get(field) == value:
                 return rec
         return None
 
+    def ids_with_email(self, obj: str, email: str) -> set[str]:
+        self._load(obj)
+        return set(self._email[obj].get(email.lower(), set()))
+
     def all(self, obj: str, include_deleted: bool = False) -> list[dict]:
-        sql = "SELECT * FROM records WHERE object = ?"
-        if not include_deleted:
-            sql += " AND is_deleted = 0"
-        sql += " ORDER BY modstamp, id"
-        with self.lock:
-            rows = self.conn.execute(sql, (obj,)).fetchall()
-        return [self._row_to_record(r) for r in rows]
+        recs = [dict(r) for r, deleted in self._load(obj).values() if include_deleted or not deleted]
+        recs.sort(key=lambda r: (r["SystemModstamp"], r["Id"]))
+        return recs
 
     def _check_unique(self, obj: str, clean: dict, exclude_id: str | None = None) -> None:
         for name, f in OBJECTS[obj]["fields"].items():
@@ -248,8 +282,7 @@ class Store:
                 raise ApiError(400, "FIELD_CUSTOM_VALIDATION_EXCEPTION", message, fields)
         field = DUPLICATE_RULES.get(obj)
         if inserting and field and rec.get(field) and not allow_duplicates:
-            value = str(rec[field]).lower()
-            dupes = [r["Id"] for r in self.all(obj) if (r.get(field) or "").lower() == value and r["Id"] != exclude_id]
+            dupes = sorted(i for i in self.ids_with_email(obj, str(rec[field])) if i != exclude_id)
             if dupes:
                 err = ApiError(400, "DUPLICATES_DETECTED", "Use one of these records?", [field])
                 err.extra = {"duplicateResult": {"duplicateRule": f"Standard_{obj}_Duplicate_Rule",
@@ -282,6 +315,8 @@ class Store:
                 (rec["Id"], obj, json.dumps(rec), now),
             )
             self.conn.commit()
+            self._load(obj)
+            self._index(obj, rec, False)
             return rec
 
     def update(self, obj: str, record_id: str, payload: dict, *, allow_readonly: bool = False) -> dict:
@@ -304,6 +339,7 @@ class Store:
                 (json.dumps(rec), now, record_id),
             )
             self.conn.commit()
+            self._index(obj, rec, False)
             return rec
 
     def delete(self, obj: str, record_id: str) -> None:
@@ -318,6 +354,7 @@ class Store:
                 (json.dumps(rec), now, record_id),
             )
             self.conn.commit()
+            self._index(obj, rec, True)
 
     def merge(self, obj: str, master_id: str, loser_id: str) -> dict:
         """Salesforce-style merge: the loser is deleted and points at the master via MasterRecordId."""
@@ -335,6 +372,7 @@ class Store:
             self.conn.execute("UPDATE records SET data = ?, modstamp = ?, is_deleted = 1 WHERE id = ?",
                               (json.dumps(loser), now, loser_id))
             self.conn.commit()
+            self._index(obj, loser, True)
             return self.get(obj, master_id)
 
     def counts(self) -> dict[str, int]:

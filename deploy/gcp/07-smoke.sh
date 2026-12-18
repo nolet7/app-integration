@@ -5,7 +5,7 @@ PORT="${PORT:-8089}"
 gcloud run services proxy "$SYNC_SERVICE" --region="$REGION" --port="$PORT" >/tmp/crm-sync-proxy.log 2>&1 &
 PROXY=$!
 trap 'kill $PROXY 2>/dev/null || true' EXIT
-for _ in $(seq 1 30); do curl -fs "http://localhost:$PORT/health" >/dev/null && break; sleep 2; done
+for _ in $(seq 1 30); do curl -fs "http://localhost:$PORT/ready" >/dev/null && break; sleep 2; done
 
 export SYNC_API_KEY="$(gcloud secrets versions access latest --secret=sync-api-key)"
 step "Core smoke test"

@@ -11,6 +11,7 @@ Responsibilities kept inside the connector:
 from __future__ import annotations
 
 import random
+import re
 import time
 from typing import Callable, Iterator, Optional
 from urllib.parse import quote
@@ -28,6 +29,7 @@ from app.observability import correlation_id, get_logger, log
 SOBJECT = {Entity.account: "Account", Entity.lead: "Lead", Entity.opportunity: "Opportunity"}
 EXTERNAL_ID_FIELD = "External_Id__c"
 RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
+SF_DATETIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?(Z|[+-]\d{2}:?\d{2})")
 logger = get_logger("connector.salesforce")
 
 
@@ -232,7 +234,7 @@ class SalesforceAdapter(CRMAdapter):
         fields = ", ".join(self.describe_fields(entity))
         for i in range(0, len(external_ids), 100):
             chunk = external_ids[i:i + 100]
-            soql = (f"SELECT {fields} FROM {SOBJECT[entity]} WHERE {EXTERNAL_ID_FIELD} IN "
+            soql = (f"SELECT {fields} FROM {SOBJECT[entity]} WHERE {EXTERNAL_ID_FIELD} IN "  # nosec B608: values _quote()d
                     f"({', '.join(self._quote(x) for x in chunk)})")
             for r in self._query(soql):
                 out[r[EXTERNAL_ID_FIELD]] = r
@@ -242,7 +244,7 @@ class SalesforceAdapter(CRMAdapter):
         out: dict[str, list[dict]] = {}
         for i in range(0, len(emails), 100):
             chunk = emails[i:i + 100]
-            soql = (f"SELECT Id, Email, {EXTERNAL_ID_FIELD}, SystemModstamp FROM {SOBJECT[entity]} "
+            soql = (f"SELECT Id, Email, {EXTERNAL_ID_FIELD}, SystemModstamp FROM {SOBJECT[entity]} "  # nosec B608
                     f"WHERE Email IN ({', '.join(self._quote(e) for e in chunk)})")
             for r in self._query(soql):
                 out.setdefault((r.get("Email") or "").lower(), []).append(r)
@@ -285,8 +287,10 @@ class SalesforceAdapter(CRMAdapter):
 
     def fetch_changes(self, entity: Entity, since: Optional[str]) -> Iterator[dict]:
         obj = SOBJECT[entity]
-        soql = f"SELECT {', '.join(self.describe_fields(entity))} FROM {obj}"
+        soql = f"SELECT {', '.join(self.describe_fields(entity))} FROM {obj}"  # nosec B608: names from describe
         if since:
+            if not SF_DATETIME.fullmatch(since):  # the checkpoint came from CRM data: never interpolate it unchecked
+                raise ConnectorError(f"refusing malformed checkpoint {since[:40]!r}", error_code="BAD_CHECKPOINT")
             # Inclusive (>=): Salesforce timestamps have one-second resolution, so a
             # strict > would skip records saved in the same second as the checkpoint.
             soql += f" WHERE SystemModstamp >= {since}"
@@ -295,7 +299,7 @@ class SalesforceAdapter(CRMAdapter):
 
     def list_ids(self, entity: Entity) -> dict[str, str]:
         return {r["Id"]: r["SystemModstamp"]
-                for r in self._query(f"SELECT Id, SystemModstamp FROM {SOBJECT[entity]}")}
+                for r in self._query(f"SELECT Id, SystemModstamp FROM {SOBJECT[entity]}")}  # nosec B608
 
     def get_by_external_id(self, entity: Entity, external_id: str) -> Optional[dict]:
         path = f"{self.api}/sobjects/{SOBJECT[entity]}/{EXTERNAL_ID_FIELD}/{quote(external_id, safe='')}"

@@ -18,6 +18,9 @@ from pathlib import Path
 
 import httpx
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app.security import hash_password  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "screenshots"
 KEY = "demo-operator-key"
@@ -47,6 +50,7 @@ def main() -> None:
            "FORCEFIELD_DB_PATH": f"{tmp}/crm.db", "FORCEFIELD_CLIENT_ID": "demo", "FORCEFIELD_CLIENT_SECRET": SECRET,
            "CRM_BASE_URL": "http://127.0.0.1:8001", "CRM_CLIENT_ID": "demo", "CRM_CLIENT_SECRET": SECRET,
            "SYNC_DB_PATH": f"{tmp}/sync.db", "SYNC_API_KEY": KEY,
+           "OPERATOR_USERS": f"dana:{hash_password(KEY)}",
            "MARKETING_SOURCE_PATH": "sample_data/marketing_leads_day1.json",
            "RETRY_BACKOFF_BASE_SECONDS": "0.05", "RETRY_BACKOFF_CAP_SECONDS": "0.2"}
     procs = [
@@ -66,7 +70,7 @@ def main() -> None:
             launch = {"executable_path": args.chrome} if args.chrome else {}
             browser = p.chromium.launch(**launch)
             ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1,
-                                      http_credentials={"username": "operator", "password": KEY})
+                                      http_credentials={"username": "dana", "password": KEY})
             page = ctx.new_page()
 
             page.goto(crm + "/")
@@ -74,7 +78,7 @@ def main() -> None:
 
             httpx.post(crm + "/admin/faults", json={"rate_limit": 0.15, "server_error": 0.10,
                                                     "commit_then_fail": 0.05, "seed": 7})
-            api.post("/api/sync/run", json={"direction": "both"})
+            api.post("/api/sync/run", json={"direction": "both", "wait": True})
             api.post("/api/sync/reconcile")
             page.goto(sync + "/")
             page.screenshot(path=str(OUT / "02-dashboard-after-sync.png"), full_page=True)
@@ -89,7 +93,7 @@ def main() -> None:
                 page.click("text=Edit")
                 page.fill("#Phone", phone)
                 page.click("button:has-text('Save')")
-            api.post("/api/sync/run", json={"direction": "both", "source_file": "marketing_leads_day2.json"})
+            api.post("/api/sync/run", json={"direction": "both", "source_file": "marketing_leads_day2.json", "wait": True})
             api.post("/api/sync/reconcile")
             page.goto(sync + "/")
             page.locator("text=Conflict review").scroll_into_view_if_needed()

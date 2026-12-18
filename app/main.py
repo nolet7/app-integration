@@ -19,7 +19,7 @@ from typing import Optional
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
@@ -35,6 +35,7 @@ from app.connectors.salesforce import SalesforceAdapter
 from app.models.canonical import Entity
 from app.observability import configure_logging, correlation_id, new_correlation_id, trace_id
 from app.privacy import apply_retention, erase
+from app.telemetry import HttpMetrics, render as render_metrics
 from app.security import (CSRF_COOKIE, SECURITY_HEADERS, OperatorAuth, RateLimiter, client_key,
                           verify_csrf)
 from app.storage.db import SyncStore
@@ -141,6 +142,7 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
 
     # ---------------------------------------------------------------- auth
     operator_auth = OperatorAuth(settings)
+    http_metrics = HttpMetrics()
     api_limiter = RateLimiter(settings.api_rate_per_minute)
     assistant_limiter = RateLimiter(settings.assistant_rate_per_minute)
 
@@ -179,6 +181,7 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
         trace = request.headers.get("X-Cloud-Trace-Context", "").split("/")[0]
         token = correlation_id.set(cid)
         trace_token = trace_id.set(trace or None)
+        started = time.perf_counter()
         # CSRF token for this browser session: rendered into forms, checked on POST
         request.state.csrf = request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
         try:
@@ -195,6 +198,9 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
             correlation_id.reset(token)
             trace_id.reset(trace_token)
         response.headers["X-Correlation-ID"] = cid
+        route = request.scope.get("route")
+        http_metrics.observe(getattr(route, "path", "unmatched"), request.method, response.status_code,
+                             time.perf_counter() - started)
         for k, v in SECURITY_HEADERS.items():
             response.headers.setdefault(k, v)
         if request.headers.get("X-Forwarded-Proto", request.url.scheme) == "https":
@@ -234,6 +240,17 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
                                                      "checks": {k: v["ok"] for k, v in checks.items()}})
         body = ready_cache["body"]
         return JSONResponse(status_code=200 if body["status"] == "ok" else 503, content=body)
+
+    @app.get("/metrics", response_class=PlainTextResponse)
+    def metrics_endpoint(request: Request):
+        """Prometheus scrape target. Protected by METRICS_TOKEN (Bearer) when set, else the admin key."""
+        bearer = request.headers.get("Authorization", "")[7:]
+        if settings.metrics_token:
+            if not secrets.compare_digest(bearer, settings.metrics_token):
+                raise HTTPException(401, "metrics token required")
+        else:
+            require_api_key(request)
+        return render_metrics(store, http_metrics)
 
     @app.get("/api/health", dependencies=[Depends(require_api_key)])
     def health_detail():

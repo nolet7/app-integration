@@ -7,6 +7,8 @@ It ships two applications:
 - **Forcefield CRM** (`salesforce_clone/`): a working Salesforce-style CRM built first, as the system of record. It has a Lightning-style web UI (leads, accounts, opportunities, pipeline, lead conversion) and a REST API that follows Salesforce conventions (OAuth client credentials, `/services/data/v59.0/sobjects`, SOQL with `nextRecordsUrl` pagination, upsert by external id, `REQUEST_LIMIT_EXCEEDED`, the list-of-errors JSON shape), plus fault injection.
 - **CRM Sync Service** (`app/`): the integration. Adapters, canonical model, field mapping, retries with backoff, idempotent writes, incremental checkpoints, conflict review, reconciliation, metrics and an operator dashboard. On the `fde` branch it also has three AI features: document intake, an "Ask the CRM" assistant and a conflict-triage agent.
 
+**Production branch.** Every gap from the production review is closed, or listed as needing the customer, in [`docs/production-readiness.md`](docs/production-readiness.md). The changes: the clone now behaves like a real Salesforce org (duplicate and validation rules, daily API allocation, merges, composite writes); identity matching for existing leads; consent; deletes and merges; cluster-wide run locking; Cloud Run Jobs; IAP and per-user operators; CSRF; erasure and retention; migrations; Terraform for staging and prod; alerts; load and browser tests; and runbooks.
+
 **The full 7-stage FDE workflow** (discovery → prototyping → integration → RAG → agents → evals → Google Cloud deployment) is mapped stage by stage in [`docs/fde-workflow.md`](docs/fde-workflow.md). To deploy the pilot on Google Cloud, follow [`docs/gcp-pilot.md`](docs/gcp-pilot.md).
 
 ![Sync dashboard after a day-2 run with two conflicts waiting for review](screenshots/03-conflict-review.png)
@@ -93,16 +95,17 @@ Python 3.11+.
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 python -m pip install --upgrade pip
-pip install -r requirements.txt
-cp .env.example .env               # then set FORCEFIELD_CLIENT_SECRET, CRM_CLIENT_SECRET (same value) and SYNC_API_KEY
+pip install --require-hashes -r requirements-dev.txt
+cp .env.example .env               # set FORCEFIELD_CLIENT_SECRET, CRM_CLIENT_SECRET (same value), SYNC_API_KEY
+python -m app.cli hash-password    # then OPERATOR_USERS=yourname:<hash> in .env
 ```
 
 Run the two apps in separate terminals:
 
 ```bash
 uvicorn salesforce_clone.main:app --port 8001     # CRM: http://localhost:8001
-python -m app.cli init-db
-uvicorn app.main:app --port 8000                  # dashboard: http://localhost:8000 (password = SYNC_API_KEY)
+python -m app.cli migrate
+uvicorn app.main:app --port 8000                  # dashboard: http://localhost:8000 (your operator account)
 ```
 
 Optional AI with Gemini on Vertex AI: set `LLM_PROVIDER=vertex`, `GOOGLE_CLOUD_PROJECT`, `VERTEX_MODEL`, and `GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)`.
@@ -120,8 +123,11 @@ python -m app.cli smoke            # health, primary workflow, failure path, aut
 
 | Endpoint | Auth | Purpose |
 |---|---|---|
-| `GET /health` | none | DB, CRM (live call) and source checks |
-| `POST /api/sync/run` `{"direction": "both", "source_file": "marketing_leads_day2.json"}` | `X-API-Key` | run a sync |
+| `GET /health` | none | liveness only (no dependency calls) |
+| `GET /ready` | none | cached dependency check, booleans only |
+| `GET /metrics` | metrics token or admin key | Prometheus metrics |
+| `POST /api/privacy/erase` | `X-API-Key` | data-subject erasure with suppression |
+| `POST /api/sync/run` `{"direction": "both", "wait": false}` | `X-API-Key` | start a sync: `202` + run id (one run at a time) |
 | `POST /api/sync/reconcile` | `X-API-Key` | compare canonical store with the CRM |
 | `GET /api/metrics` | `X-API-Key` | success, retry and conflict rates; reconciliation |
 | `GET /api/sync/runs`, `/api/sync/runs/{id}` | `X-API-Key` | run history and per-run exceptions |
@@ -133,7 +139,9 @@ CLI: `python -m app.cli sync --direction both --source sample_data/marketing_lea
 ## Tests
 
 ```bash
-pytest -q                 # 81 tests, no network, no credentials
+pytest -q                 # 130 tests, no network, no credentials
+pytest -m e2e             # browser end-to-end tests (Playwright)
+python scripts/loadtest.py --leads 20000
 TEST_DATABASE_URL=postgresql://... pytest -q   # the same suite on PostgreSQL (CI does both)
 python -m evals.replay    # sync replay harness with quality gates
 python -m evals.ai_evals  # AI gates: extraction, assistant, agent (add LLM_PROVIDER=vertex to test Gemini)
@@ -190,6 +198,8 @@ Demo-grade parts and the production plan: [`docs/production.md`](docs/production
 
 - How all seven FDE stages map onto this repo, and why the first version stopped short: [`docs/fde-workflow.md`](docs/fde-workflow.md)
 - Deploying the pilot on Google Cloud (Cloud Run, Cloud SQL, Secret Manager, Vertex AI, Cloud Scheduler, Cloud Build): [`docs/gcp-pilot.md`](docs/gcp-pilot.md) and [`deploy/gcp/`](deploy/gcp)
+- Production on Google Cloud with Terraform (staging and prod, IAP, Cloud Run Jobs, alerts): [`infra/terraform/`](infra/terraform)
+- Operating it: [`docs/runbooks/`](docs/runbooks), [`docs/slo.md`](docs/slo.md), [`docs/launch-plan.md`](docs/launch-plan.md), [`docs/security-review.md`](docs/security-review.md), [`docs/loadtest-results.md`](docs/loadtest-results.md)
 
 ## Repository layout
 

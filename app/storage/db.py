@@ -414,7 +414,7 @@ class SyncStore:
         for i in range(0, len(external_ids), 500):
             chunk = external_ids[i:i + 500]
             marks = ", ".join("?" for _ in chunk)
-            for row in self._all(f"SELECT * FROM outbound_ledger WHERE entity = ? AND external_id IN ({marks})",
+            for row in self._all(f"SELECT * FROM outbound_ledger WHERE entity = ? AND external_id IN ({marks})",  # nosec
                                  (entity, *chunk)):
                 row["field_state"] = json.loads(row["field_state"])
                 row["source_meta"] = json.loads(row["source_meta"]) if row.get("source_meta") else {}
@@ -434,7 +434,7 @@ class SyncStore:
         cols = ["attempted", "succeeded", "failed", "skipped", "deduplicated", "rejected", "conflicts",
                 "requests", "retries"]
         self._exec(
-            f"UPDATE sync_runs SET status = ?, finished_at = ?, duration_ms = ?, "
+            f"UPDATE sync_runs SET status = ?, finished_at = ?, duration_ms = ?, "  # nosec B608: constant columns
             f"{', '.join(c + ' = ?' for c in cols)}, details = ? WHERE id = ?",
             (status, utcnow(), duration_ms, *[int(counters.get(c, 0)) for c in cols],
              json.dumps(details, default=str), run_id))

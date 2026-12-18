@@ -5,10 +5,10 @@ Regenerate with `python -m evals.replay`.
 
 | Scenario | Faults | sync success rate | records reconciled pct | retry rate | conflict rate | conflict precision | conflict recall | duplicates created | records lost | rep edits overwritten | http requests | Gates |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| clean | none | 1.0 | 100.0 | 0.0 | 0.069 | 1.0 | 1.0 | 0 | 0 | 0 | 51.0 | pass |
-| flaky_10pct | rate_limit=0.05, server_error=0.05 | 1.0 | 100.0 | 0.1293 | 0.069 | 1.0 | 1.0 | 0 | 0 | 0 | 58.7 | pass |
-| flaky_30pct | rate_limit=0.15, server_error=0.1, commit_then_fail=0.05 | 1.0 | 100.0 | 0.2648 | 0.069 | 1.0 | 1.0 | 0 | 0 | 0 | 69.7 | pass |
-| lost_writes | commit_then_fail=0.3 | 1.0 | 100.0 | 0.2007 | 0.069 | 1.0 | 1.0 | 0 | 0 | 0 | 64.0 | pass |
+| clean | none | 1.0 | 100.0 | 0.0 | 0.069 | 1.0 | 1.0 | 0 | 0 | 0 | 14.0 | pass |
+| flaky_10pct | rate_limit=0.05, server_error=0.05 | 1.0 | 100.0 | 0.2005 | 0.069 | 1.0 | 1.0 | 0 | 0 | 0 | 17.7 | pass |
+| flaky_30pct | rate_limit=0.15, server_error=0.1, commit_then_fail=0.05 | 1.0 | 100.0 | 0.283 | 0.069 | 1.0 | 1.0 | 0 | 0 | 0 | 19.7 | pass |
+| lost_writes | commit_then_fail=0.3 | 1.0 | 100.0 | 0.0445 | 0.069 | 1.0 | 1.0 | 0 | 0 | 0 | 14.7 | pass |
 
 ## Gates
 
@@ -19,7 +19,7 @@ Regenerate with `python -m evals.replay`.
 - `conflict_precision` >= 1.0
 - `conflict_recall` >= 1.0
 - `rep_edits_overwritten` <= 0
-- clean-run HTTP calls <= baseline (51.0) + 10%
+- clean-run HTTP calls <= baseline (14.0) + 10%
 
 ## Result
 

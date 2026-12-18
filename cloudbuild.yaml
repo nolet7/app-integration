@@ -14,7 +14,7 @@ steps:
   - id: test
     name: python:3.11-slim
     entrypoint: bash
-    args: ["-c", "pip install -q -r requirements.txt && pytest -q && python -m evals.replay && python -m evals.ai_evals"]
+    args: ["-c", "pip install -q --require-hashes -r requirements-dev.txt && pytest -q -m 'not e2e' && python -m evals.replay && python -m evals.ai_evals"]
   - id: build
     name: gcr.io/cloud-builders/docker
     args: ["build", "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/app:$SHORT_SHA", "."]
@@ -30,7 +30,7 @@ steps:
   - id: migrate
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
-    args: ["-c", "gcloud run jobs update ${_SYNC_SERVICE}-init-db --region=${_REGION} --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/app:$SHORT_SHA && gcloud run jobs execute ${_SYNC_SERVICE}-init-db --region=${_REGION} --wait"]
+    args: ["-c", "for j in migrate run retention; do gcloud run jobs update ${_SYNC_SERVICE}-$j --region=${_REGION} --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/app:$SHORT_SHA; done && gcloud run jobs execute ${_SYNC_SERVICE}-migrate --region=${_REGION} --wait"]
   - id: deploy-sync
     name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: gcloud

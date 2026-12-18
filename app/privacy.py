@@ -95,6 +95,9 @@ def apply_retention(store: SyncStore, days: Optional[dict[str, int]] = None,
         cutoff = (now - timedelta(days=keep)).strftime("%Y-%m-%dT%H:%M:%SZ")
         extra = " AND status <> 'needs_review'" if table == "intake_documents" else ""
         extra += " AND status <> 'pending'" if table == "agent_proposals" else ""
-        out[table] = store._exec(f"DELETE FROM {table} WHERE {TIME_COLUMN[table]} < ?{extra}", (cutoff,))
+        if table not in TIME_COLUMN:
+            raise ValueError(f"unknown table {table}")
+        out[table] = store._exec(f"DELETE FROM {table} WHERE {TIME_COLUMN[table]} < ?{extra}",  # nosec B608: allow-listed
+                                 (cutoff,))
     log(logger, 20, "retention applied", **out)
     return out

@@ -2,6 +2,8 @@
 
 This runbook takes the project from a laptop to a private pilot on Google Cloud in about an hour, most of it waiting for Cloud SQL. Every step is a script in [`deploy/gcp/`](../deploy/gcp) and is safe to rerun.
 
+> **Production:** for staging and production use the Terraform in [`infra/terraform`](../infra/terraform) (IAP, Cloud Run Jobs, alerts). These scripts remain the quickest way to stand up a pilot.
+>
 > **Status:** the scripts are written against current `gcloud` commands but have not yet been run against a live project from this repository. Run them in a sandbox project first and fix anything your organisation's policies block (for example, org policies on service-account keys or allowed regions).
 
 ## What gets deployed
@@ -62,15 +64,14 @@ cp config.env.example config.env      # set PROJECT_ID, REGION, VERTEX_MODEL
 | 3 | `./03-secrets.sh` | Generates the CRM client secret, the admin API key and one assistant key per role; grants each service account access to only the secrets it needs | 1 min |
 | 4 | `./04-build.sh` | Builds the image with Cloud Build and pushes it to Artifact Registry | 3 min |
 | 5 | `./05-deploy.sh` | Deploys both Cloud Run services as **private**, lets the sync service invoke the CRM, creates and runs the `init-db` job | 3 min |
-| 6 | `./06-scheduler.sh` | Creates the 15-minute sync job and nightly reconciliation with an OIDC identity | 1 min |
+| 6 | `./06-scheduler.sh` | Schedules the sync and retention **Cloud Run Jobs**; the scheduler calls the Run Admin API with its own identity, so no API key is stored | 1 min |
 | 7 | `./07-smoke.sh` | Through an authenticated proxy: health, sync, failure path, auth check, document intake, assistant, agent | 1 min |
 
 ### Open the dashboard
 
 ```bash
 gcloud run services proxy crm-sync --region=us-central1 --port=8080
-# browser: http://localhost:8080   user: anything   password:
-gcloud secrets versions access latest --secret=sync-api-key
+# browser: http://localhost:8080   user: anything   sign in with the operator account created by 03-secrets.sh
 ```
 
 The CRM UI works the same way: `gcloud run services proxy forcefield-crm --region=us-central1 --port=8081`.
@@ -109,7 +110,7 @@ gcloud builds triggers create github --name=crm-pilot-fde --repo-owner=nolet7 --
 - **Least privilege:** each service account gets only the roles and secrets it uses.
 - **Secrets** live in Secret Manager and are injected as environment variables at start; scripts never print them.
 - **Data stays in the project:** Vertex AI is called in your project and region; logs carry ids and outcomes, never names, emails or phone numbers.
-- **Known compromise:** Cloud Scheduler stores the admin API key in its job configuration, visible to anyone with Scheduler admin access. For production, have the service trust the scheduler's OIDC identity instead of a shared key.
+- **Scheduled runs** start Cloud Run Jobs with the scheduler's own identity; no shared key is stored in the scheduler.
 
 ## Monitoring to set up in week 1
 

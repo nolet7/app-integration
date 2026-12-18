@@ -13,7 +13,7 @@
       "rep_edits_overwritten": 0,
       "rejected_ok": true,
       "dedup_ok": true,
-      "http_requests": 51.0,
+      "http_requests": 14.0,
       "retries": 0.0,
       "failed_records": 0
     },
@@ -28,7 +28,7 @@
     "metrics": {
       "sync_success_rate": 1.0,
       "records_reconciled_pct": 100.0,
-      "retry_rate": 0.1293,
+      "retry_rate": 0.2005,
       "conflict_rate": 0.069,
       "conflict_precision": 1.0,
       "conflict_recall": 1.0,
@@ -37,8 +37,8 @@
       "rep_edits_overwritten": 0,
       "rejected_ok": true,
       "dedup_ok": true,
-      "http_requests": 58.7,
-      "retries": 7.7,
+      "http_requests": 17.7,
+      "retries": 3.7,
       "failed_records": 0
     },
     "passed": true,
@@ -53,7 +53,7 @@
     "metrics": {
       "sync_success_rate": 1.0,
       "records_reconciled_pct": 100.0,
-      "retry_rate": 0.2648,
+      "retry_rate": 0.283,
       "conflict_rate": 0.069,
       "conflict_precision": 1.0,
       "conflict_recall": 1.0,
@@ -62,8 +62,8 @@
       "rep_edits_overwritten": 0,
       "rejected_ok": true,
       "dedup_ok": true,
-      "http_requests": 69.7,
-      "retries": 18.7,
+      "http_requests": 19.7,
+      "retries": 5.7,
       "failed_records": 0
     },
     "passed": true,
@@ -76,7 +76,7 @@
     "metrics": {
       "sync_success_rate": 1.0,
       "records_reconciled_pct": 100.0,
-      "retry_rate": 0.2007,
+      "retry_rate": 0.0445,
       "conflict_rate": 0.069,
       "conflict_precision": 1.0,
       "conflict_recall": 1.0,
@@ -85,8 +85,8 @@
       "rep_edits_overwritten": 0,
       "rejected_ok": true,
       "dedup_ok": true,
-      "http_requests": 64.0,
-      "retries": 13.0,
+      "http_requests": 14.7,
+      "retries": 0.7,
       "failed_records": 0
     },
     "passed": true,

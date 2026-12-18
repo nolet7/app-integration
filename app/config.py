@@ -57,6 +57,7 @@ class Settings:
     operator_emails: str = ""                # iap: emails with the operator role
     viewer_emails: str = ""                  # iap: read-only dashboard access
     iap_audience: str = ""                   # iap: /projects/<number>/locations/<region>/services/<service>
+    metrics_token: str = ""                  # Bearer token for /metrics scrapers
     api_rate_per_minute: int = 120
     assistant_rate_per_minute: int = 30
     # --- Google Cloud ---
@@ -108,6 +109,7 @@ class Settings:
             viewer_emails=e("VIEWER_EMAILS", ""),
             iap_audience=e("IAP_AUDIENCE", ""),
             api_rate_per_minute=int(e("API_RATE_PER_MINUTE", "120")),
+            metrics_token=e("METRICS_TOKEN", ""),
             assistant_rate_per_minute=int(e("ASSISTANT_RATE_PER_MINUTE", "30")),
         )
 

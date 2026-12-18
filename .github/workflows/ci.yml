@@ -2,8 +2,11 @@ name: ci
 
 on:
   push:
-    branches: [main, fde]
+    branches: [main, fde, production]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   test:
@@ -17,23 +20,27 @@ jobs:
         ports: ["5432:5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
-      - run: pip install -r requirements.txt
-      - name: Unit, contract and integration tests (SQLite)
-        run: pytest -q
-      - name: Same suite on PostgreSQL (Cloud SQL dialect)
+      - run: pip install --require-hashes -r requirements-dev.txt
+      - name: Lint
+        run: python -m pyflakes app salesforce_clone tests evals scripts
+      - name: Tests (SQLite)
+        run: pytest -q -m "not e2e"
+      - name: Tests (PostgreSQL, the Cloud SQL dialect)
         env:
           TEST_DATABASE_URL: postgresql://postgres:ci@localhost:5432/crmsync
-        run: pytest -q
-      - name: Replay evaluation (quality gates)
+        run: pytest -q -m "not e2e"
+      - name: Sync replay evaluation (gates)
         run: python -m evals.replay
-      - name: AI evaluations (extraction, assistant, agent gates)
+      - name: AI evaluations (gates)
         run: python -m evals.ai_evals
-      - uses: actions/upload-artifact@v4
+      - name: Load test (small, regression guard)
+        run: python scripts/loadtest.py --leads 2000 --max-seconds 120
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: eval-results
@@ -41,20 +48,67 @@ jobs:
             evals/results.*
             evals/ai_results.*
 
-  docker:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install --require-hashes -r requirements-dev.txt
+      - name: Dependency vulnerabilities (pip-audit)
+        run: pip-audit -r requirements.txt --require-hashes --disable-pip
+      - name: Static analysis (bandit, medium+)
+        run: bandit -q -r app salesforce_clone -ll
+
+  e2e:
     runs-on: ubuntu-latest
     needs: test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: pip install --require-hashes -r requirements-dev.txt && python -m playwright install --with-deps chromium
+      - name: Browser end-to-end tests
+        run: pytest -q -m e2e
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: [test, security]
+    steps:
+      - uses: actions/checkout@v5
       - name: Build image
         run: docker build -t crm-sync:${{ github.sha }} .
+      - name: Scan image (Trivy, fail on HIGH/CRITICAL with a fix available)
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: crm-sync:${{ github.sha }}
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
       - name: Compose smoke test
         env:
           FORCEFIELD_CLIENT_SECRET: ci-only-secret
           SYNC_API_KEY: ci-only-api-key
         run: |
-          docker compose up -d --build
+          OPERATOR_USERS="ci:$(python3 -c 'import hashlib,base64,os;s=os.urandom(16);print("pbkdf2$1000$"+base64.b64encode(s).decode()+"$"+base64.b64encode(hashlib.pbkdf2_hmac("sha256",b"ci-password-123",s,1000)).decode())')" \
+            docker compose up -d --build
           for i in $(seq 1 30); do curl -fs http://localhost:8000/health && break; sleep 2; done
-          pip install -r requirements.txt
-          SYNC_API_KEY=ci-only-api-key python -m app.cli smoke --url http://localhost:8000
+          python3 -m pip install -q --require-hashes -r requirements.txt
+          SYNC_API_KEY=ci-only-api-key python3 -m app.cli smoke --url http://localhost:8000
           docker compose down
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v5
+      - uses: hashicorp/setup-terraform@v3
+      - name: terraform fmt (advisory)
+        run: terraform fmt -check -recursive -diff
+        continue-on-error: true
+      - run: terraform init -backend=false
+      - run: terraform validate

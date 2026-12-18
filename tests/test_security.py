@@ -160,3 +160,17 @@ def test_retention(store):
     future = datetime.now(timezone.utc) + timedelta(days=91)
     out = apply_retention(store, now=future)
     assert out["rag_queries"] == 1 and store.list_rag_queries() == []
+
+
+def test_metrics_endpoint(api, settings, crm_http):
+    assert api.get("/metrics").status_code == 401
+    api.post("/api/sync/run", json={"direction": "both", "wait": True}, headers=KEY)
+    api.post("/api/sync/reconcile", headers=KEY)
+    text = api.get("/metrics", headers=KEY).text
+    assert "crm_sync_success_rate 1.0" in text
+    assert "crm_sync_records_reconciled_ratio 1.0" in text
+    assert 'crm_sync_runs{status="success"} 1.0' in text
+    assert 'crm_sync_http_requests_total{route="/api/sync/run",method="POST",class="2xx"}' in text
+    settings.metrics_token = "scrape-me"
+    c = TestClient(create_app(settings, http_client=crm_http))
+    assert c.get("/metrics", headers={"Authorization": "Bearer scrape-me"}).status_code == 200

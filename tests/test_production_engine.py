@@ -154,3 +154,9 @@ def test_database_from_previous_release_is_migrated(tmp_path):
     cols = {r["name"] for r in store._all("PRAGMA table_info(canonical_records)")} if not store.pg else set()
     assert {"is_deleted", "merged_into"} <= cols
     SyncStore(str(path))  # idempotent
+
+
+def test_malformed_checkpoint_is_never_interpolated(engine, store):
+    store.set_checkpoint("account", "2026-01-01T00:00:00Z' OR Name != '")
+    run = engine.run("inbound")
+    assert any(e["error_code"] == "BAD_CHECKPOINT" for e in store.list_exceptions(run_id=run["id"]))

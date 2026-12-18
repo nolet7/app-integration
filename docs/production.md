@@ -1,5 +1,8 @@
 # What I would change for production
 
+> On the `production` branch most of this list is implemented. See [`production-readiness.md`](production-readiness.md)
+> for each gap, its fix and evidence, and the items that need the customer.
+
 The portfolio version is honest about being demo-grade in these places.
 
 ## Demo-grade today → production

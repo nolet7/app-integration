@@ -1,0 +1,10 @@
+project_id      = "your-staging-project"
+env             = "staging"
+region          = "us-central1"
+domain          = "crm-sync-staging.example.com"
+image           = "us-central1-docker.pkg.dev/your-staging-project/crm-integration/app@sha256:REPLACE"
+crm_base_url    = "" # deploys the Forcefield clone
+operator_emails = ["dana@example.com"]
+viewer_emails   = ["cfo@example.com"]
+alert_email     = "crm-sync-oncall@example.com"
+sql_tier        = "db-custom-1-3840"

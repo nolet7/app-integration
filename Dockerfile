@@ -1,24 +1,26 @@
-FROM python:3.11-slim
+# syntax=docker/dockerfile:1
+# Pin the base by digest in production (Dependabot keeps it current):
+#   FROM python:3.11-slim@sha256:<digest>
+ARG PYTHON_IMAGE=python:3.11-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PORT=8000
-
-WORKDIR /srv
+FROM ${PYTHON_IMAGE} AS build
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+WORKDIR /build
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Hash-checked install of runtime dependencies only (no test tools in the image)
+RUN python -m venv /venv && /venv/bin/pip install --require-hashes -r requirements.txt
 
-COPY app ./app
-COPY salesforce_clone ./salesforce_clone
-COPY sample_data ./sample_data
-COPY scripts ./scripts
-
-RUN useradd --create-home appuser && mkdir -p /srv/data && chown appuser /srv/data
-USER appuser
-
+FROM ${PYTHON_IMAGE} AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/venv/bin:$PATH PORT=8000
+RUN useradd --create-home --uid 10001 appuser && mkdir -p /srv/data && chown appuser /srv/data
+WORKDIR /srv
+COPY --from=build /venv /venv
+COPY --chown=appuser app ./app
+COPY --chown=appuser salesforce_clone ./salesforce_clone
+COPY --chown=appuser sample_data ./sample_data
+USER 10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
   CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://localhost:{os.environ.get(\"PORT\",\"8000\")}/health', timeout=4)"
-
-# Default: the sync service. docker-compose overrides the command for the CRM clone.
-CMD ["sh", "-c", "python -m app.cli init-db && uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*'"]
+# Schema migrations run as a separate job (python -m app.cli migrate), not at web start-up.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --forwarded-allow-ips='*' --no-server-header"]

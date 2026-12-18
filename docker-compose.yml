@@ -1,21 +1,33 @@
+# Local production-like stack: CRM clone, one-off migration, sync service.
+# Needs in .env: FORCEFIELD_CLIENT_SECRET, SYNC_API_KEY, OPERATOR_USERS (python -m app.cli hash-password)
 services:
   forcefield:
     build: .
-    command: ["sh", "-c", "uvicorn salesforce_clone.main:app --host 0.0.0.0 --port 8001 --proxy-headers"]
+    command: ["sh", "-c", "exec uvicorn salesforce_clone.main:app --host 0.0.0.0 --port 8001 --proxy-headers"]
     environment:
       PORT: "8001"
       FORCEFIELD_DB_PATH: /srv/data/forcefield.db
       FORCEFIELD_CLIENT_ID: ${FORCEFIELD_CLIENT_ID:-forcefield-demo-client}
       FORCEFIELD_CLIENT_SECRET: ${FORCEFIELD_CLIENT_SECRET:?set FORCEFIELD_CLIENT_SECRET in .env}
+      FORCEFIELD_ADMIN_KEY: ${FORCEFIELD_ADMIN_KEY:-}
       FORCEFIELD_FAULTS: ${FORCEFIELD_FAULTS:-}
     ports: ["8001:8001"]
     volumes: ["crm-data:/srv/data"]
+
+  migrate:
+    build: .
+    command: ["python", "-m", "app.cli", "migrate"]
+    environment:
+      SYNC_DB_PATH: /srv/data/sync.db
+    volumes: ["sync-data:/srv/data"]
 
   sync:
     build: .
     depends_on:
       forcefield:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     environment:
       PORT: "8000"
       CRM_BASE_URL: http://forcefield:8001
@@ -23,6 +35,7 @@ services:
       CRM_CLIENT_SECRET: ${FORCEFIELD_CLIENT_SECRET:?set FORCEFIELD_CLIENT_SECRET in .env}
       SYNC_DB_PATH: /srv/data/sync.db
       SYNC_API_KEY: ${SYNC_API_KEY:?set SYNC_API_KEY in .env}
+      OPERATOR_USERS: ${OPERATOR_USERS:?set OPERATOR_USERS in .env (python -m app.cli hash-password)}
       MARKETING_SOURCE_PATH: sample_data/marketing_leads_day1.json
     ports: ["8000:8000"]
     volumes: ["sync-data:/srv/data"]

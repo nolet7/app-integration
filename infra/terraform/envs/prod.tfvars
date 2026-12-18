@@ -1,0 +1,11 @@
+project_id            = "your-prod-project"
+env                   = "prod"
+region                = "us-central1"
+domain                = "crm-sync.example.com"
+image                 = "us-central1-docker.pkg.dev/your-prod-project/crm-integration/app@sha256:REPLACE"
+crm_base_url          = "https://yourcompany.my.salesforce.com" # the customer's org
+operator_emails       = ["dana@example.com", "luis@example.com"]
+viewer_emails         = ["cfo@example.com"]
+alert_email           = "crm-sync-oncall@example.com"
+sql_tier              = "db-custom-2-7680"
+sql_high_availability = true
