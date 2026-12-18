@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{{ title_of(obj, rec) }} | {{ obj }} | Forcefield CRM{% endblock %}
+{% block content %}
+{% if saved %}<div class="alert ok">Record saved.</div>{% endif %}
+<div class="card">
+  <div class="page-hd">
+    <div class="icon {{ obj }}">{{ obj[0] }}</div>
+    <div><div class="eyebrow">{{ objects[obj].label }}</div><h1>{{ title_of(obj, rec) }}</h1>
+      <div class="muted small">Id <code>{{ rec.Id }}</code>{% if rec.External_Id__c %} · External Id <code>{{ rec.External_Id__c }}</code>{% endif %}</div></div>
+    <div class="spacer"></div>
+    <a class="btn" href="/lightning/r/{{ obj }}/{{ rec.Id }}/edit">Edit</a>
+    {% if obj == 'Account' %}<a class="btn" href="/lightning/o/Opportunity/new?AccountId={{ rec.Id }}">New Opportunity</a>{% endif %}
+    <form method="post" action="/lightning/r/{{ obj }}/{{ rec.Id }}/delete" onsubmit="return confirm('Delete this record?')" style="margin:0">
+      <button class="btn danger">Delete</button></form>
+  </div>
+  {% if stages %}
+  <div class="path">
+    {% set ns = namespace(passed=true) %}
+    {% for s in stages %}
+      {% set is_current = (s == current) %}
+      <form method="post" action="/lightning/r/{{ obj }}/{{ rec.Id }}/stage">
+        <input type="hidden" name="value" value="{{ s }}">
+        <button class="{{ 'current' if is_current else 'done' if ns.passed else '' }}" title="Mark as {{ s }}"
+          {% if obj == 'Lead' and s == 'Closed - Converted' %}disabled{% endif %}>{{ s }}</button>
+      </form>
+      {% if is_current %}{% set ns.passed = false %}{% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+
+{% if obj == 'Lead' and not rec.IsConverted %}
+<div class="card">
+  <div class="hd"><h2>Convert lead</h2><span class="muted small">Creates or reuses an Account, and optionally an Opportunity</span></div>
+  <div class="bd">
+    <form method="post" action="/lightning/r/Lead/{{ rec.Id }}/convert" class="record" style="display:flex;gap:12px;align-items:end;flex-wrap:wrap">
+      <div style="flex:1;min-width:200px"><label>Account name</label><input name="account_name" value="{{ rec.Company }}"></div>
+      <div style="flex:1;min-width:200px"><label>Opportunity name</label><input name="opportunity_name" value="{{ rec.Company }} - New Business"></div>
+      <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><input type="checkbox" name="create_opportunity" checked style="width:auto"> Create opportunity</label>
+      <button class="btn primary">Convert</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<div class="card">
+  <div class="hd"><h2>Details</h2></div>
+  <div class="bd fields">
+    {% for f in all_fields %}
+      {% set d = display(obj, f, rec) %}
+      <div class="field"><div class="k">{{ objects[obj].fields[f].label }}</div>
+        <div class="v">{% if d.href %}<a href="{{ d.href }}">{{ d.text }}</a>{% else %}{{ d.text }}{% endif %}</div></div>
+    {% endfor %}
+    <div class="field"><div class="k">Created</div><div class="v">{{ display(obj, 'CreatedDate', rec).text }}</div></div>
+    <div class="field"><div class="k">Last modified (SystemModstamp)</div><div class="v">{{ display(obj, 'SystemModstamp', rec).text }}</div></div>
+  </div>
+</div>
+
+{% for rel in related %}
+<div class="card">
+  <div class="hd"><h2>{{ objects[rel.obj].plural }} ({{ rel.rows | length }})</h2></div>
+  <table class="list">
+    <tr>{% for c in objects[rel.obj].list_columns %}<th>{{ objects[rel.obj].fields[c].label }}</th>{% endfor %}</tr>
+    {% for r in rel.rows %}
+    <tr>{% for c in objects[rel.obj].list_columns %}{% set d = display(rel.obj, c, r) %}
+      <td>{% if loop.first %}<a href="/lightning/r/{{ rel.obj }}/{{ r.Id }}/view">{{ d.text or '—' }}</a>{% else %}{{ d.text }}{% endif %}</td>{% endfor %}</tr>
+    {% else %}<tr><td class="muted" colspan="5">None</td></tr>{% endfor %}
+  </table>
+</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Setup | Forcefield CRM{% endblock %}
+{% block content %}
+<div class="page-hd"><div class="icon Home">⚙</div><div><div class="eyebrow">Setup</div><h1>Integrations &amp; API</h1></div></div>
+<div class="grid2">
+  <div class="card">
+    <div class="hd"><h2>Connected app</h2></div>
+    <div class="bd">
+      <div class="fields">
+        <div class="field"><div class="k">Token URL</div><div class="v"><code>{{ base_url }}/services/oauth2/token</code></div></div>
+        <div class="field"><div class="k">Grant type</div><div class="v"><code>client_credentials</code></div></div>
+        <div class="field"><div class="k">Client id</div><div class="v"><code>{{ client_id }}</code></div></div>
+        <div class="field"><div class="k">Client secret</div><div class="v muted">set via FORCEFIELD_CLIENT_SECRET</div></div>
+        <div class="field"><div class="k">REST base</div><div class="v"><code>/services/data/v59.0</code></div></div>
+        <div class="field"><div class="k">Active sessions</div><div class="v">{{ active_tokens }}</div></div>
+        <div class="field"><div class="k">API requests today</div><div class="v">{{ api_calls }} / {{ limit }}</div></div>
+        <div class="field"><div class="k">Records</div><div class="v">{% for k, v in counts.items() %}{{ k }}: {{ v }}{{ ', ' if not loop.last }}{% endfor %}</div></div>
+      </div>
+      <form method="post" action="/lightning/setup/revoke" style="margin-top:12px">
+        <button class="btn danger">Revoke all sessions</button>
+        <span class="muted small">Forces clients to re-authenticate (tests 401 handling).</span>
+      </form>
+    </div>
+  </div>
+  <div class="card">
+    <div class="hd"><h2>Fault injection</h2></div>
+    <div class="bd">
+      <form method="post" action="/lightning/setup/faults" class="record">
+        <div class="row"><label>Rate limit (403 REQUEST_LIMIT_EXCEEDED), probability</label><input name="rate_limit" type="number" min="0" max="1" step="0.01" value="{{ faults.config.rate_limit }}"></div>
+        <div class="row"><label>Server error (503), probability</label><input name="server_error" type="number" min="0" max="1" step="0.01" value="{{ faults.config.server_error }}"></div>
+        <div class="row"><label>Commit then fail (write saved, 503 returned), probability</label><input name="commit_then_fail" type="number" min="0" max="1" step="0.01" value="{{ faults.config.commit_then_fail }}"></div>
+        <div class="row"><label>Added latency (ms)</label><input name="latency_ms" type="number" min="0" step="10" value="{{ faults.config.latency_ms }}"></div>
+        <button class="btn primary">Apply</button>
+      </form>
+      <p class="small muted">Injected so far: {% for k, v in faults.injected.items() %}{{ k }}={{ v }}{{ ', ' if not loop.last }}{% endfor %}</p>
+    </div>
+  </div>
+</div>
+<div class="card">
+  <div class="hd"><h2>API request log</h2><span class="muted small">last 40 calls</span></div>
+  <table class="list">
+    <tr><th>Time (UTC)</th><th>Method</th><th>Path</th><th>Status</th><th>Correlation id</th><th>Fault</th></tr>
+    {% for r in log %}
+    <tr><td class="muted">{{ r.ts[11:19] }}</td><td>{{ r.method }}</td><td><code>{{ r.path }}</code></td>
+      <td><span class="pill {{ 'ok' if r.status < 300 else 'warn' if r.status < 500 and r.status != 403 else 'err' }}">{{ r.status }}</span></td>
+      <td><code>{{ r.correlation_id }}</code></td><td>{{ r.fault or '' }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No API calls yet.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

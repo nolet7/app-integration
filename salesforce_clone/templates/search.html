@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Search | Forcefield CRM{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="hd"><h1>Search results for “{{ q }}”</h1><span class="muted small">{{ results | length }} found</span></div>
+  <table class="list">
+    <tr><th>Name</th><th>Type</th><th>Last modified</th></tr>
+    {% for obj, r in results %}
+    <tr><td><a href="/lightning/r/{{ obj }}/{{ r.Id }}/view">{{ title_of(obj, r) }}</a></td><td>{{ obj }}</td>
+      <td class="muted">{{ display(obj, 'SystemModstamp', r).text }}</td></tr>
+    {% else %}<tr><td colspan="3" class="muted">No matches.</td></tr>{% endfor %}
+  </table>
+</div>
+{% endblock %}

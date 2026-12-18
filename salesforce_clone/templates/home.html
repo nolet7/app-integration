@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Home | Forcefield CRM{% endblock %}
+{% block content %}
+<div class="page-hd"><div class="icon Home">⌂</div><div><div class="eyebrow">Sales</div><h1>Home</h1></div></div>
+<div class="kpis">
+  <div class="kpi"><div class="label">Open leads</div><div class="value">{{ kpis.open_leads }}</div></div>
+  <div class="kpi"><div class="label">Accounts</div><div class="value">{{ kpis.accounts }}</div></div>
+  <div class="kpi"><div class="label">Open pipeline</div><div class="value">{{ money(kpis.open_pipeline) }}</div></div>
+  <div class="kpi"><div class="label">Weighted pipeline</div><div class="value">{{ money(kpis.weighted) }}</div></div>
+  <div class="kpi"><div class="label">Closed won</div><div class="value">{{ money(kpis.won) }}</div></div>
+  <div class="kpi"><div class="label">Win rate</div><div class="value">{{ '%.0f' % kpis.win_rate }}%</div></div>
+</div>
+<div class="grid2">
+  <div class="card">
+    <div class="hd"><h2>Open pipeline by stage</h2></div>
+    <div class="bd">
+      {% for p in pipeline %}
+      <div class="bar">
+        <div>{{ p.stage }} <span class="muted small">({{ p.count }})</span></div>
+        <div class="track"><div class="fill" style="width: {{ (p.amount / peak * 100) | round(1) }}%"></div></div>
+        <div class="amt">{{ money(p.amount) }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="card">
+    <div class="hd"><h2>Leads by status</h2></div>
+    <div class="bd">
+      <table class="list">
+        {% for s in lead_status %}
+        <tr><td>{{ s.status }}</td><td style="text-align:right">{{ s.count }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </div>
+</div>
+<div class="card">
+  <div class="hd"><h2>Recently modified</h2></div>
+  <table class="list">
+    <tr><th>Record</th><th>Type</th><th>Last modified</th></tr>
+    {% for obj, r in recent %}
+    <tr><td><a href="/lightning/r/{{ obj }}/{{ r.Id }}/view">{{ title_of(obj, r) }}</a></td><td>{{ obj }}</td>
+        <td class="muted">{{ display(obj, 'SystemModstamp', r).text }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

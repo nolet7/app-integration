@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if record_id else 'New' }} {{ objects[obj].label }} | Forcefield CRM{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="hd"><h1>{{ 'Edit ' ~ title_of(obj, rec) if record_id else 'New ' ~ objects[obj].label }}</h1></div>
+  <div class="bd">
+    {% for e in errors %}<div class="alert err"><strong>{{ e.errorCode }}</strong>: {{ e.message }}</div>{% endfor %}
+    <form method="post" class="record">
+      <div class="fields">
+      {% for name, f in fields %}
+        <div class="row">
+          <label for="{{ name }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+          {% set v = rec.get(name) if rec.get(name) is not none else '' %}
+          {% if f.type == 'picklist' %}
+            <select id="{{ name }}" name="{{ name }}">
+              <option value="">--None--</option>
+              {% for opt in f['values'] %}<option {{ 'selected' if opt == v }}>{{ opt }}</option>{% endfor %}
+            </select>
+          {% elif f.type == 'reference' and f.reference_to == 'Account' %}
+            <select id="{{ name }}" name="{{ name }}">
+              <option value="">--None--</option>
+              {% for id, label in accounts %}<option value="{{ id }}" {{ 'selected' if id == v }}>{{ label }}</option>{% endfor %}
+            </select>
+          {% elif f.type == 'textarea' %}
+            <textarea id="{{ name }}" name="{{ name }}" rows="3">{{ v }}</textarea>
+          {% elif f.type == 'date' %}
+            <input id="{{ name }}" type="date" name="{{ name }}" value="{{ v }}">
+          {% elif f.type in ('currency', 'percent', 'int') %}
+            <input id="{{ name }}" type="number" step="any" name="{{ name }}" value="{{ v }}">
+          {% else %}
+            <input id="{{ name }}" name="{{ name }}" value="{{ v }}" {% if f.type == 'email' %}type="email"{% endif %}>
+          {% endif %}
+        </div>
+      {% endfor %}
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <a class="btn" href="{{ '/lightning/r/' ~ obj ~ '/' ~ record_id ~ '/view' if record_id else '/lightning/o/' ~ obj ~ '/list' }}">Cancel</a>
+        <button class="btn primary">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

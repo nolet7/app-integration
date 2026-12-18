@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ objects[obj].plural }} | Forcefield CRM{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="page-hd">
+    <div class="icon {{ obj }}">{{ obj[0] }}</div>
+    <div><div class="eyebrow">{{ objects[obj].plural }}</div><h1>All {{ objects[obj].plural }}</h1>
+      <div class="muted small">{{ rows | length }} items</div></div>
+    <div class="spacer"></div>
+    <form method="get"><input name="q" value="{{ q }}" placeholder="Search this list…" style="padding:6px 10px;border:1px solid #dddbda;border-radius:4px"></form>
+    <a class="btn primary" href="/lightning/o/{{ obj }}/new">New</a>
+  </div>
+  <table class="list">
+    <tr>
+      {% for c in cols %}
+      <th><a href="?q={{ q }}&sort={{ c }}&desc={{ 'false' if (sort == c and desc) else 'true' if sort == c else 'false' }}">{{ objects[obj].fields[c].label }}{% if sort == c %} {{ '▼' if desc else '▲' }}{% endif %}</a></th>
+      {% endfor %}
+    </tr>
+    {% for r in rows %}
+    <tr>
+      {% for c in cols %}
+        {% set d = display(obj, c, r) %}
+        <td>
+        {% if loop.first or (obj == 'Lead' and c == 'LastName') %}
+          <a href="/lightning/r/{{ obj }}/{{ r.Id }}/view">{{ d.text or '—' }}</a>
+        {% elif d.href %}<a href="{{ d.href }}">{{ d.text }}</a>
+        {% else %}{{ d.text }}{% endif %}
+        </td>
+      {% endfor %}
+    </tr>
+    {% else %}
+    <tr><td colspan="{{ cols | length }}" class="muted">No items to display.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}
