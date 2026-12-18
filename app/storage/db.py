@@ -1,4 +1,4 @@
-"""SQLite storage for the sync service.
+"""Storage for the sync service: SQLite locally, PostgreSQL (Cloud SQL) in the pilot.
 
 Tables
   canonical_records  the canonical copy of every CRM record (the warehouse feed)
@@ -10,8 +10,13 @@ Tables
   exceptions         records rejected by validation or failed after retries
   unmapped           fields and values the mappings did not recognise
 
+  intake_documents   documents read by the AI intake (stage 2) and their review state
+  rag_queries        audit log of assistant questions (stage 4)
+  agent_proposals    conflict-triage proposals waiting for human approval (stage 5)
+
 `python -m app.cli init-db` creates the schema; it is safe to run repeatedly.
-Swap the connection for PostgreSQL in production (see docs/production.md).
+Pass a path for SQLite, or a postgresql:// URL (SYNC_DATABASE_URL) for PostgreSQL.
+SQL is written once with `?` placeholders and translated for PostgreSQL.
 """
 from __future__ import annotations
 
@@ -107,7 +112,55 @@ CREATE TABLE IF NOT EXISTS reconciliations (
     run_at TEXT NOT NULL,
     details TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS intake_documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    doc_kind TEXT NOT NULL,
+    content_hash TEXT NOT NULL UNIQUE,
+    received_at TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    status TEXT NOT NULL,
+    contact TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    issues TEXT NOT NULL,
+    reviewed_at TEXT,
+    reviewed_by TEXT
+);
+CREATE TABLE IF NOT EXISTS rag_queries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    asked_at TEXT NOT NULL,
+    correlation_id TEXT,
+    role TEXT NOT NULL,
+    question TEXT NOT NULL,
+    retrieved_ids TEXT NOT NULL,
+    cited_ids TEXT NOT NULL,
+    grounded INTEGER NOT NULL,
+    provider TEXT NOT NULL,
+    latency_ms REAL NOT NULL,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS agent_proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    conflict_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    resolution TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    rationale TEXT NOT NULL,
+    evidence TEXT NOT NULL,
+    trace TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    decided_at TEXT,
+    decided_by TEXT
+);
 """
+
+PG_TYPES = [("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY"), (" REAL", " DOUBLE PRECISION")]
+
+
+def is_postgres(target: str) -> bool:
+    return target.startswith(("postgresql://", "postgres://"))
 
 
 def utcnow() -> str:
@@ -115,38 +168,80 @@ def utcnow() -> str:
 
 
 class SyncStore:
-    def __init__(self, path: str | Path):
-        self.path = str(path)
-        if self.path != ":memory:":
-            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(self.path, check_same_thread=False)
-        self.conn.row_factory = sqlite3.Row
+    def __init__(self, target: str | Path):
+        self.target = str(target)
+        self.pg = is_postgres(self.target)
         self.lock = threading.RLock()
+        if not self.pg and self.target != ":memory:":
+            Path(self.target).parent.mkdir(parents=True, exist_ok=True)
+        self._connect()
         self.init_schema()
+
+    @property
+    def dialect(self) -> str:
+        return "postgresql" if self.pg else "sqlite"
+
+    def _connect(self) -> None:
+        if self.pg:
+            import psycopg
+            from psycopg.rows import dict_row
+            self.conn = psycopg.connect(self.target, autocommit=True, row_factory=dict_row)
+        else:
+            self.conn = sqlite3.connect(self.target, check_same_thread=False)
+            self.conn.row_factory = sqlite3.Row
+
+    def _sql(self, sql: str) -> str:
+        return sql.replace("?", "%s") if self.pg else sql
+
+    def _run(self, sql: str, args: tuple):
+        """Execute with one reconnect attempt (Cloud SQL connections can be recycled)."""
+        try:
+            return self.conn.execute(self._sql(sql), args)
+        except Exception:
+            if not self.pg or not getattr(self.conn, "closed", False):
+                raise
+            self._connect()
+            return self.conn.execute(self._sql(sql), args)
 
     def init_schema(self) -> None:
         with self.lock:
-            self.conn.executescript(SCHEMA)
-            self.conn.commit()
+            if self.pg:
+                ddl = SCHEMA
+                for a, b in PG_TYPES:
+                    ddl = ddl.replace(a, b)
+                for stmt in filter(str.strip, ddl.split(";")):
+                    self.conn.execute(stmt)
+            else:
+                self.conn.executescript(SCHEMA)
+                self.conn.commit()
 
     def ping(self) -> bool:
         with self.lock:
-            return self.conn.execute("SELECT 1").fetchone()[0] == 1
+            row = self._run("SELECT 1 AS ok", ()).fetchone()
+        return (row["ok"] if self.pg else row[0]) == 1
 
     def _all(self, sql: str, args: tuple = ()) -> list[dict]:
         with self.lock:
-            return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
+            return [dict(r) for r in self._run(sql, args).fetchall()]
 
     def _one(self, sql: str, args: tuple = ()) -> Optional[dict]:
         with self.lock:
-            row = self.conn.execute(sql, args).fetchone()
+            row = self._run(sql, args).fetchone()
         return dict(row) if row else None
 
-    def _exec(self, sql: str, args: tuple = ()) -> int:
+    def _exec(self, sql: str, args: tuple = ()) -> None:
         with self.lock:
-            cur = self.conn.execute(sql, args)
-            self.conn.commit()
-            return cur.lastrowid
+            self._run(sql, args)
+            if not self.pg:
+                self.conn.commit()
+
+    def _insert(self, sql: str, args: tuple = ()) -> int:
+        """INSERT ... and return the new row id (RETURNING works in SQLite 3.35+ and PostgreSQL)."""
+        with self.lock:
+            row = self._run(sql + " RETURNING id", args).fetchone()
+            if not self.pg:
+                self.conn.commit()
+        return row["id"] if self.pg else row[0]
 
     # -------------------------------------------------------- canonical data
     def get_canonical(self, entity: str, crm_id: str) -> Optional[dict]:
@@ -212,7 +307,7 @@ class SyncStore:
 
     # ------------------------------------------------------------------ runs
     def start_run(self, correlation_id: str, direction: str, trigger: str) -> int:
-        return self._exec("INSERT INTO sync_runs (correlation_id, direction, trigger, status, started_at) "
+        return self._insert("INSERT INTO sync_runs (correlation_id, direction, trigger, status, started_at) "
                           "VALUES (?, ?, ?, 'running', ?)", (correlation_id, direction, trigger, utcnow()))
 
     def finish_run(self, run_id: int, status: str, duration_ms: float, counters: dict, details: dict) -> None:
@@ -241,11 +336,11 @@ class SyncStore:
                      crm_value: Any, source_value: Any, last_pushed: Any) -> Optional[int]:
         existing = self._one(
             "SELECT id FROM conflicts WHERE entity = ? AND external_id = ? AND field = ? AND status = 'open' "
-            "AND IFNULL(source_value, '') = IFNULL(?, '')",
+            "AND COALESCE(source_value, '') = COALESCE(?, '')",
             (entity, external_id, field, None if source_value is None else str(source_value)))
         if existing:
             return None  # same conflict already waiting for a decision
-        return self._exec(
+        return self._insert(
             "INSERT INTO conflicts (run_id, entity, external_id, crm_id, field, crm_value, source_value, "
             "last_pushed_value, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (run_id, entity, external_id, crm_id, field,
@@ -282,7 +377,7 @@ class SyncStore:
         now = utcnow()
         self._exec("""INSERT INTO unmapped (entity, kind, name, occurrences, first_seen, last_seen)
                       VALUES (?, ?, ?, ?, ?, ?)
-                      ON CONFLICT(entity, kind, name) DO UPDATE SET occurrences = occurrences + excluded.occurrences,
+                      ON CONFLICT(entity, kind, name) DO UPDATE SET occurrences = unmapped.occurrences + excluded.occurrences,
                         last_seen = excluded.last_seen""", (entity, kind, name, count, now, now))
 
     def list_unmapped(self) -> list[dict]:
@@ -297,3 +392,93 @@ class SyncStore:
         if row:
             row["details"] = json.loads(row["details"])
         return row
+
+    # ------------------------------------------------------- intake (stage 2)
+    def add_intake(self, name: str, doc_kind: str, content_hash: str, provider: str, status: str,
+                   contact: dict, confidence: dict, issues: list[str]) -> Optional[int]:
+        if self._one("SELECT id FROM intake_documents WHERE content_hash = ?", (content_hash,)):
+            return None  # the same document was already processed
+        return self._insert(
+            "INSERT INTO intake_documents (name, doc_kind, content_hash, received_at, provider, status, contact, "
+            "confidence, issues) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (name, doc_kind, content_hash, utcnow(), provider, status, json.dumps(contact),
+             json.dumps(confidence), json.dumps(issues)))
+
+    def _intake_row(self, row: Optional[dict]) -> Optional[dict]:
+        if row:
+            for k in ("contact", "confidence", "issues"):
+                row[k] = json.loads(row[k])
+        return row
+
+    def get_intake(self, intake_id: int) -> Optional[dict]:
+        return self._intake_row(self._one("SELECT * FROM intake_documents WHERE id = ?", (intake_id,)))
+
+    def list_intake(self, status: Optional[str] = None, limit: int = 100) -> list[dict]:
+        if status:
+            rows = self._all("SELECT * FROM intake_documents WHERE status = ? ORDER BY id DESC LIMIT ?", (status, limit))
+        else:
+            rows = self._all("SELECT * FROM intake_documents ORDER BY id DESC LIMIT ?", (limit,))
+        return [self._intake_row(r) for r in rows]
+
+    def review_intake(self, intake_id: int, status: str, reviewer: str, contact: Optional[dict] = None) -> None:
+        if contact is not None:
+            self._exec("UPDATE intake_documents SET contact = ? WHERE id = ?", (json.dumps(contact), intake_id))
+        self._exec("UPDATE intake_documents SET status = ?, reviewed_at = ?, reviewed_by = ? WHERE id = ?",
+                   (status, utcnow(), reviewer, intake_id))
+
+    # ------------------------------------------------------ assistant (stage 4)
+    def log_rag_query(self, **f) -> int:
+        return self._insert(
+            "INSERT INTO rag_queries (asked_at, correlation_id, role, question, retrieved_ids, cited_ids, grounded, "
+            "provider, latency_ms, input_tokens, output_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (utcnow(), f.get("correlation_id"), f["role"], f["question"][:1000], json.dumps(f["retrieved_ids"]),
+             json.dumps(f["cited_ids"]), int(f["grounded"]), f["provider"], f["latency_ms"],
+             f.get("input_tokens", 0), f.get("output_tokens", 0)))
+
+    def list_rag_queries(self, limit: int = 20) -> list[dict]:
+        rows = self._all("SELECT * FROM rag_queries ORDER BY id DESC LIMIT ?", (limit,))
+        for r in rows:
+            r["retrieved_ids"], r["cited_ids"] = json.loads(r["retrieved_ids"]), json.loads(r["cited_ids"])
+        return rows
+
+    def all_canonical(self, entity: str) -> list[dict]:
+        rows = self._all("SELECT * FROM canonical_records WHERE entity = ?", (entity,))
+        for r in rows:
+            r["data"] = json.loads(r["data"])
+        return rows
+
+    # ---------------------------------------------------------- agent (stage 5)
+    def add_proposal(self, conflict_id: int, provider: str, resolution: str, confidence: float, rationale: str,
+                     evidence: dict, trace: list) -> int:
+        self._exec("UPDATE agent_proposals SET status = 'superseded' WHERE conflict_id = ? AND status = 'pending'",
+                   (conflict_id,))
+        return self._insert(
+            "INSERT INTO agent_proposals (conflict_id, created_at, provider, resolution, confidence, rationale, "
+            "evidence, trace) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (conflict_id, utcnow(), provider, resolution, confidence, rationale,
+             json.dumps(evidence, default=str), json.dumps(trace, default=str)))
+
+    def _proposal_row(self, row: Optional[dict]) -> Optional[dict]:
+        if row:
+            row["evidence"], row["trace"] = json.loads(row["evidence"]), json.loads(row["trace"])
+        return row
+
+    def get_proposal(self, proposal_id: int) -> Optional[dict]:
+        return self._proposal_row(self._one("SELECT * FROM agent_proposals WHERE id = ?", (proposal_id,)))
+
+    def list_proposals(self, status: Optional[str] = "pending", limit: int = 100) -> list[dict]:
+        if status:
+            rows = self._all("SELECT * FROM agent_proposals WHERE status = ? ORDER BY id DESC LIMIT ?", (status, limit))
+        else:
+            rows = self._all("SELECT * FROM agent_proposals ORDER BY id DESC LIMIT ?", (limit,))
+        return [self._proposal_row(r) for r in rows]
+
+    def decide_proposal(self, proposal_id: int, status: str, decided_by: str) -> None:
+        self._exec("UPDATE agent_proposals SET status = ?, decided_at = ?, decided_by = ? WHERE id = ?",
+                   (status, utcnow(), decided_by, proposal_id))
+
+    def resolved_conflicts(self, field: Optional[str] = None, limit: int = 50) -> list[dict]:
+        if field:
+            return self._all("SELECT * FROM conflicts WHERE status = 'resolved' AND field = ? ORDER BY id DESC LIMIT ?",
+                             (field, limit))
+        return self._all("SELECT * FROM conflicts WHERE status = 'resolved' ORDER BY id DESC LIMIT ?", (limit,))

@@ -4,6 +4,7 @@
     python -m app.cli sync --direction both [--source sample_data/marketing_leads_day2.json]
     python -m app.cli reconcile
     python -m app.cli metrics
+    python -m app.cli intake --folder sample_data/documents   # stage 2: extract leads from documents
     python -m app.cli smoke            # post-deploy smoke test against running services
 """
 from __future__ import annotations
@@ -24,7 +25,7 @@ from app.sync.metrics import compute_metrics, run_metrics
 
 
 def _engine(settings: Settings, source: str | None = None) -> SyncEngine:
-    return SyncEngine(SyncStore(settings.db_path), SalesforceAdapter(settings),
+    return SyncEngine(SyncStore(settings.db_target), SalesforceAdapter(settings),
                       MarketingFileSource(source or settings.marketing_source_path))
 
 
@@ -63,14 +64,16 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--source", help="marketing export to use instead of MARKETING_SOURCE_PATH")
     sub.add_parser("reconcile")
     sub.add_parser("metrics")
+    it = sub.add_parser("intake")
+    it.add_argument("--folder", default="sample_data/documents")
     sm = sub.add_parser("smoke")
     sm.add_argument("--url", default="http://localhost:8000")
     args = ap.parse_args(argv)
     settings = Settings.from_env()
 
     if args.cmd == "init-db":
-        SyncStore(settings.db_path)
-        print(f"schema ready: {settings.db_path}")
+        store = SyncStore(settings.db_target)
+        print(f"schema ready ({store.dialect})")  # never print the URL: it can contain a password
     elif args.cmd == "sync":
         run = _engine(settings, args.source).run(args.direction, trigger="cli")
         print(json.dumps({"run_id": run["id"], "status": run["status"], **run_metrics(run)}, indent=2))
@@ -78,7 +81,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "reconcile":
         print(json.dumps(_engine(settings).reconcile(), indent=2))
     elif args.cmd == "metrics":
-        print(json.dumps(compute_metrics(SyncStore(settings.db_path)), indent=2))
+        print(json.dumps(compute_metrics(SyncStore(settings.db_target)), indent=2))
+    elif args.cmd == "intake":
+        from app.ai.intake import IntakeService
+        from app.ai.llm import get_provider
+        rows = IntakeService(SyncStore(settings.db_target), get_provider(settings)).process_folder(args.folder)
+        for r in rows:
+            print(f"{r['name']:28s} {r['status']:13s} {'; '.join(r['issues'])}")
     elif args.cmd == "smoke":
         return smoke(settings, args.url)
     return 0

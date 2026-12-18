@@ -26,6 +26,7 @@ class Settings:
     crm_client_id: str = ""
     crm_client_secret: str = ""
     db_path: str = "./data/sync.db"
+    database_url: str = ""  # postgresql://... (Cloud SQL); overrides db_path when set
     api_key: str = ""
     marketing_source_path: str = "sample_data/marketing_leads_day1.json"
     http_timeout: float = 10.0
@@ -33,7 +34,20 @@ class Settings:
     backoff_base: float = 0.5
     backoff_cap: float = 8.0
     query_batch_size: int = 200
+    # --- AI features (stages 2, 4, 5) ---
+    llm_provider: str = "offline"            # offline | vertex
+    gcp_project: str = ""
+    vertex_location: str = "us-central1"
+    vertex_model: str = "gemini-2.5-flash"   # check the models enabled in your project
+    assistant_keys: str = ""                 # "key1:sales,key2:marketing,key3:analyst"
+    intake_enabled: bool = True
+    # --- Google Cloud ---
+    crm_id_token_audience: str = ""          # private Cloud Run CRM: send a Google ID token
     entities: list[str] = field(default_factory=lambda: ["account", "opportunity", "lead"])
+
+    @property
+    def db_target(self) -> str:
+        return self.database_url or self.db_path
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -45,6 +59,7 @@ class Settings:
             crm_client_id=e("CRM_CLIENT_ID", ""),
             crm_client_secret=e("CRM_CLIENT_SECRET", ""),
             db_path=e("SYNC_DB_PATH", cls.db_path),
+            database_url=e("SYNC_DATABASE_URL", ""),
             api_key=e("SYNC_API_KEY", ""),
             marketing_source_path=e("MARKETING_SOURCE_PATH", cls.marketing_source_path),
             http_timeout=float(e("HTTP_TIMEOUT_SECONDS", "10")),
@@ -52,4 +67,22 @@ class Settings:
             backoff_base=float(e("RETRY_BACKOFF_BASE_SECONDS", "0.5")),
             backoff_cap=float(e("RETRY_BACKOFF_CAP_SECONDS", "8")),
             query_batch_size=int(e("CRM_QUERY_BATCH_SIZE", "200")),
+            llm_provider=e("LLM_PROVIDER", "offline"),
+            gcp_project=e("GOOGLE_CLOUD_PROJECT", ""),
+            vertex_location=e("VERTEX_LOCATION", "us-central1"),
+            vertex_model=e("VERTEX_MODEL", "gemini-2.5-flash"),
+            assistant_keys=e("ASSISTANT_KEYS", ""),
+            intake_enabled=e("INTAKE_ENABLED", "true").lower() == "true",
+            crm_id_token_audience=e("CRM_ID_TOKEN_AUDIENCE", ""),
         )
+
+    def role_for_key(self, key: str) -> str | None:
+        """SYNC_API_KEY is the admin key; ASSISTANT_KEYS map extra keys to assistant roles."""
+        import secrets
+        if self.api_key and secrets.compare_digest(key, self.api_key):
+            return "admin"
+        for pair in filter(None, (p.strip() for p in self.assistant_keys.split(","))):
+            k, _, role = pair.partition(":")
+            if k and secrets.compare_digest(key, k.strip()):
+                return role.strip()
+        return None

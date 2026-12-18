@@ -2,6 +2,7 @@
 FastAPI's TestClient (an httpx.Client), so no network, ports or credentials."""
 from __future__ import annotations
 
+import os
 import random
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,10 +56,23 @@ def crm_token(crm_http):
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
 
+# Set TEST_DATABASE_URL=postgresql://... to run the whole suite against PostgreSQL.
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
+
+
+def _fresh_postgres(url: str) -> str:
+    import psycopg
+    with psycopg.connect(url, autocommit=True) as conn:
+        conn.execute("DROP SCHEMA public CASCADE")
+        conn.execute("CREATE SCHEMA public")
+    return url
+
+
 @pytest.fixture
 def settings(tmp_path):
     return Settings(crm_base_url="http://testserver", crm_client_id=CLIENT_ID, crm_client_secret=CLIENT_SECRET,
-                    db_path=str(tmp_path / "sync.db"), api_key="test-api-key",
+                    db_path=str(tmp_path / "sync.db"),
+                    database_url=_fresh_postgres(TEST_DATABASE_URL) if TEST_DATABASE_URL else "", api_key="test-api-key",
                     marketing_source_path=str(DAY1), max_attempts=6, query_batch_size=25)
 
 
@@ -74,7 +88,7 @@ def adapter(settings, crm_http, sleeps):
 
 @pytest.fixture
 def store(settings):
-    return SyncStore(settings.db_path)
+    return SyncStore(settings.db_target)
 
 
 @pytest.fixture
