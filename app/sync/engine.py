@@ -119,13 +119,21 @@ class SyncEngine:
                 continue
             valid.append((raw, res.record))
 
-        # 2. de-duplicate inside the batch: same email (or same external id) -> keep the newest
+        # 2. de-duplicate inside the batch: same email (or same external id). Prefer the identity
+        #    already synced to the CRM (so a new source can never fork an existing lead), then the newest.
         newest: dict[str, tuple[dict, Any]] = {}
         duplicates: list[str] = []
+        synced: dict[str, bool] = {}
+
+        def rank(raw: dict, lead) -> tuple:
+            if lead.external_id not in synced:
+                synced[lead.external_id] = self.store.get_ledger(Entity.lead.value, lead.external_id) is not None
+            return (synced[lead.external_id], str(raw.get("updated_at", "")))
+
         for raw, lead in valid:
             key = lead.email or lead.external_id
             held = newest.get(key)
-            if held is None or str(raw.get("updated_at", "")) >= str(held[0].get("updated_at", "")):
+            if held is None or rank(raw, lead) >= rank(*held):
                 if held is not None:
                     duplicates.append(held[1].external_id)
                 newest[key] = (raw, lead)

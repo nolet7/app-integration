@@ -1,0 +1,16 @@
+{
+  "_note": "Ground truth for evals/ai_evals.py. Synthetic documents. status = expected intake decision after day-1 marketing leads are synced.",
+  "badge_scan__01.txt": {"status": "accepted", "first_name": "Marta", "last_name": "Oyelaran", "company_name": "Ridgeway Industries", "job_title": "Director of Maintenance", "email": "marta.oyelaran@ridgeway.example.com", "phone": "+1 (312) 555-0141"},
+  "badge_scan__02.txt": {"status": "accepted", "first_name": "Kenji", "last_name": "Watanabe", "company_name": "Bluepeak Energy", "job_title": "Procurement Lead", "email": "k.watanabe@bluepeak.example.com", "phone": null},
+  "badge_scan__03.txt": {"status": "needs_review", "first_name": "Sofia", "last_name": "Brandt", "company_name": null, "job_title": "Plant Manager", "email": "sofia.brandt@example.org", "phone": null},
+  "business_card__01.txt": {"status": "accepted", "first_name": "Daniel", "last_name": "Achterberg", "company_name": "Harborline Logistics", "job_title": "VP Operations", "email": "daniel.achterberg@harborline.example.com", "phone": "+1 617 555 0177"},
+  "business_card__02.txt": {"status": "accepted", "first_name": "Amara", "last_name": "Nwosu", "company_name": "Lumenfield Analytics", "job_title": "Head of Data Engineering", "email": "amara.nwosu@lumenfield.example.com", "phone": "(206) 555-0123"},
+  "business_card__03.txt": {"status": "accepted", "first_name": "Tomás", "last_name": "Ferreira", "company_name": "Pioneer Freight", "job_title": "Fleet Coordinator", "email": "tomas.ferreira@pioneerfreight.example.com", "phone": null},
+  "email_signature__01.txt": {"status": "accepted", "first_name": "Rachel", "last_name": "Kim", "company_name": "Granite Ridge Manufacturing", "job_title": "Procurement Manager", "email": "rachel.kim@graniteridge.example.com", "phone": "+1 412 555 0190"},
+  "email_signature__02.txt": {"status": "accepted", "first_name": "Ivan", "last_name": "Petrenko", "company_name": "Quartzstone Telecom", "job_title": "CTO", "email": "ivan.petrenko@quartzstone.example.com", "phone": null},
+  "email_signature__03.txt": {"status": "needs_review", "first_name": null, "last_name": null, "company_name": null, "job_title": null, "email": "li.wei@cedarpoint.example.com", "phone": null},
+  "email_signature__04.txt": {"status": "needs_review", "first_name": "Ada", "last_name": "Petrov", "company_name": "Bluepeak Energy", "job_title": "Procurement Manager", "email": "ada.petrov.1001@example.com", "phone": null},
+  "web_inquiry__01.txt": {"status": "accepted", "first_name": "Noura", "last_name": "El-Sayed", "company_name": "Keystone Financial", "job_title": "Facilities Director", "email": "noura.elsayed@keystone.example.com", "phone": "646-555-0188"},
+  "web_inquiry__02.txt": {"status": "needs_review", "first_name": null, "last_name": "Peter", "company_name": null, "job_title": null, "email": "peter@gmail.com", "phone": null},
+  "web_inquiry__03.txt": {"status": "accepted", "first_name": "Grace", "last_name": "Mbeki", "company_name": "Orchid Biotech", "job_title": null, "email": "grace.mbeki@orchid.example.com", "phone": "+44 20 5550 0134"}
+}

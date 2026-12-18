@@ -121,7 +121,7 @@ def map_inbound(entity: Entity, raw: dict) -> MapResult:
 MARKETING_SOURCE_TO_LEAD_SOURCE = {
     "web-form": "Web", "website": "Web", "webinar": "Webinar", "tradeshow": "Trade Show",
     "trade-show": "Trade Show", "partner": "Partner Referral", "referral": "Partner Referral",
-    "inbound-call": "Phone Inquiry", "list-import": "Purchased List",
+    "inbound-call": "Phone Inquiry", "list-import": "Purchased List", "inbound-email": "Web",
 }
 MARKETING_KNOWN_FIELDS = {"contact_id", "full_name", "first_name", "last_name", "email", "company_name",
                           "phone", "job_title", "source", "updated_at"}

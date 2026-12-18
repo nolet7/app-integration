@@ -1,0 +1,4 @@
+ATTENDEE
+Name: Sofia Brandt
+Title: Plant Manager
+Email: sofia.brandt@example.org
