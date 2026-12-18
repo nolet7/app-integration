@@ -1,0 +1,9 @@
+.git
+.github
+.venv
+data/
+*.db
+.env
+deploy/gcp/config.env
+screenshots/
+__pycache__/

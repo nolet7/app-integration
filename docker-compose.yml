@@ -1,7 +1,7 @@
 services:
   forcefield:
     build: .
-    command: ["sh", "-c", "uvicorn salesforce_clone.main:app --host 0.0.0.0 --port 8001"]
+    command: ["sh", "-c", "uvicorn salesforce_clone.main:app --host 0.0.0.0 --port 8001 --proxy-headers"]
     environment:
       PORT: "8001"
       FORCEFIELD_DB_PATH: /srv/data/forcefield.db

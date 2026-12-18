@@ -9,3 +9,5 @@ data/
 .DS_Store
 .idea/
 .vscode/
+deploy/gcp/config.env
+deploy/gcp/.last_tag
