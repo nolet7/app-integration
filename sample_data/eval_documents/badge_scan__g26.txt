@@ -1,0 +1,3 @@
+NAME: HAMZA DIMITROV
+COMPANY: Clearpath Analytics
+EMAIL: hamza.dimitrov25@clearpath.example.com

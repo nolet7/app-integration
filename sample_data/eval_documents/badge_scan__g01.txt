@@ -1,0 +1,6 @@
+NAME: Dmitri Kowalczyk
+COMPANY: Silverpine Retail
+TITLE: Director of Procurement
+EMAIL: dmitri.kowalczyk0@silverpine.example.com
+PHONE: +44 20 5550 0100
+Hall B · Stand 31

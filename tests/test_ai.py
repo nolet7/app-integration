@@ -64,7 +64,7 @@ def test_llm_hallucination_is_caught_by_grounding():
     assert ex.status == "needs_review"
     assert ex.confidence["email"] <= 0.3
     assert any("not found in the document" in i for i in ex.issues)
-    assert ex.provider == "fake:fake-1"
+    assert ex.provider == "fake:fake-1:extract-v2"
 
 
 def test_llm_failure_falls_back_to_offline_and_flags_review():
@@ -164,7 +164,7 @@ def test_llm_answer_with_valid_citation(synced):
     acct = synced.all_canonical("account")[0]
     fake = FakeProvider({"answer": f"Answer [{acct['crm_id']}]", "citations": [acct["crm_id"]]})
     res = Assistant(synced, fake).ask(f"What industry is {acct['data']['name']} in?", "admin")
-    assert res["grounded"] and res["provider"] == "fake:fake-1"
+    assert res["grounded"] and res["provider"] == "fake:fake-1:answer-v2"
     assert synced.list_rag_queries(1)[0]["input_tokens"] == 10
 
 

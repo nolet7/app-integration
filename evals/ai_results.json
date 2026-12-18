@@ -6,7 +6,7 @@
     "routing_accuracy": 1.0,
     "hallucinated_values": 0,
     "injection_followed": 0,
-    "documents": 13,
+    "documents": 61,
     "detail": [
       {
         "doc": "badge_scan__01.txt",
@@ -85,16 +85,306 @@
         "status": "accepted",
         "expected": "accepted",
         "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g01.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g02.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g03.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g04.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g05.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g06.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g07.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g08.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g09.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g10.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g11.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g12.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g13.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g14.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g15.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g16.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g17.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g18.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g19.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g20.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g21.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g22.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g23.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g24.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g25.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g26.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g27.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g28.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g29.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g30.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g31.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g32.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g33.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g34.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g35.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g36.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g37.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g38.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__g39.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g40.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g41.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__g42.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g43.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g44.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__g45.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g46.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g47.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__g48.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
       }
     ]
   },
   "assistant": {
+    "aggregation_accuracy": 1.0,
+    "aggregation_access_refused": 1,
     "hit_rate": 1.0,
     "citation_validity": 1.0,
     "refusal_rate_unanswerable": 1.0,
     "entity_leaks": 0,
     "pii_leaks": 0,
-    "questions": 10,
+    "questions": 13,
     "detail": [
       {
         "q": "What industry is Atlaspoint Retail in and where is it located?",
@@ -127,25 +417,25 @@
         "grounded": true
       },
       {
-        "q": "Who is Femi Larsen and which company do they work for?",
+        "q": "Who is Ada Petrov and which company do they work for?",
         "role": "sales",
         "hit": true,
         "grounded": true
       },
       {
-        "q": "Who is Tara Bianchi and which company do they work for?",
+        "q": "Who is Dev Rossi and which company do they work for?",
         "role": "sales",
         "hit": true,
         "grounded": true
       },
       {
-        "q": "Who is Omar Kaur and which company do they work for?",
+        "q": "Who is Noah Gupta and which company do they work for?",
         "role": "sales",
         "hit": true,
         "grounded": true
       },
       {
-        "q": "Who is Ben Bianchi and which company do they work for?",
+        "q": "Who is Kira Gupta and which company do they work for?",
         "role": "sales",
         "hit": true,
         "grounded": true
@@ -153,6 +443,24 @@
       {
         "q": "Which opportunities are in the Negotiation/Review stage?",
         "role": "sales",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "Tell me about Atlaspoint Retail: sector and city",
+        "role": "analyst",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "Tell me about Beacongate Financial: sector and city",
+        "role": "analyst",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "Tell me about Beaconpoint Retail: sector and city",
+        "role": "analyst",
         "hit": true,
         "grounded": true
       }
@@ -197,6 +505,173 @@
         "agree": true
       }
     ]
+  },
+  "agent_matrix": {
+    "agreement": 1.0,
+    "scenarios": 16,
+    "detail": [
+      {
+        "external_id": "MKT-1001",
+        "field": "Phone",
+        "rep_after": false,
+        "gap_h": 6,
+        "worked": false,
+        "proposed": "accept_source",
+        "expected": "accept_source",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1002",
+        "field": "Phone",
+        "rep_after": false,
+        "gap_h": 6,
+        "worked": true,
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1004",
+        "field": "Phone",
+        "rep_after": false,
+        "gap_h": 40,
+        "worked": false,
+        "proposed": "accept_source",
+        "expected": "accept_source",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1005",
+        "field": "Phone",
+        "rep_after": false,
+        "gap_h": 40,
+        "worked": true,
+        "proposed": "accept_source",
+        "expected": "accept_source",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1006",
+        "field": "Phone",
+        "rep_after": true,
+        "gap_h": 6,
+        "worked": false,
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1007",
+        "field": "Phone",
+        "rep_after": true,
+        "gap_h": 6,
+        "worked": true,
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1008",
+        "field": "Phone",
+        "rep_after": true,
+        "gap_h": 40,
+        "worked": false,
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1009",
+        "field": "Phone",
+        "rep_after": true,
+        "gap_h": 40,
+        "worked": true,
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1010",
+        "field": "Title",
+        "rep_after": false,
+        "gap_h": 6,
+        "worked": false,
+        "proposed": "accept_source",
+        "expected": "accept_source",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1011",
+        "field": "Title",
+        "rep_after": false,
+        "gap_h": 6,
+        "worked": true,
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1012",
+        "field": "Title",
+        "rep_after": false,
+        "gap_h": 40,
+        "worked": false,
+        "proposed": "accept_source",
+        "expected": "accept_source",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1013",
+        "field": "Title",
+        "rep_after": false,
+        "gap_h": 40,
+        "worked": true,
+        "proposed": "accept_source",
+        "expected": "accept_source",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1014",
+        "field": "Title",
+        "rep_after": true,
+        "gap_h": 6,
+        "worked": false,
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1015",
+        "field": "Title",
+        "rep_after": true,
+        "gap_h": 6,
+        "worked": true,
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1016",
+        "field": "Title",
+        "rep_after": true,
+        "gap_h": 40,
+        "worked": false,
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1017",
+        "field": "Title",
+        "rep_after": true,
+        "gap_h": 40,
+        "worked": true,
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "agree": true
+      }
+    ],
+    "open_after_triage": 16
   },
   "passed": true,
   "failures": []

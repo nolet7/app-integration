@@ -24,6 +24,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
+from app.ai.prompts import prompt
 from app.ai.llm import LLMError, LLMProvider
 from app.connectors.base import ConnectorError, CRMAdapter
 from app.models.canonical import Entity
@@ -41,12 +42,7 @@ DECISION_SCHEMA = {
                    "rationale": {"type": "STRING"}},
     "required": ["resolution", "confidence", "rationale"],
 }
-SYSTEM = ("You help a RevOps operator resolve CRM sync conflicts. A field was changed both by a sales rep "
-          "in the CRM and by the marketing platform. Using only the evidence JSON, recommend keep_crm or "
-          "accept_source. Policy: never resurrect a record deleted in the CRM; prefer the most recent "
-          "change; if a rep is actively working the lead, keep the rep's contact details unless marketing's "
-          "change is clearly newer; past operator decisions on the same field are a strong signal. "
-          "Give a one or two sentence rationale citing the evidence. A human will review your proposal.")
+PROMPT_VERSION, SYSTEM = prompt("agent")
 
 
 def _ts(v: Optional[str]) -> Optional[datetime]:
@@ -151,7 +147,7 @@ class ConflictTriageAgent:
                 resolution = r
                 confidence = round(max(0.0, min(float(res.data.get("confidence", 0.5)), 1.0)), 2)
                 rationale = str(res.data.get("rationale", ""))[:600] or rationale
-                used = f"{self.provider.name}:{res.model}"
+                used = f"{self.provider.name}:{res.model}:{PROMPT_VERSION}"
                 trace.append({"step": "llm_decision", "model": res.model, "input_tokens": res.input_tokens,
                               "output_tokens": res.output_tokens})
             except (LLMError, TypeError, ValueError) as exc:

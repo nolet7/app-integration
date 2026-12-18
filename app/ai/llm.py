@@ -108,8 +108,36 @@ class VertexGeminiProvider(LLMProvider):
         raise LLMError("Vertex AI retries exhausted")
 
 
-def get_provider(settings) -> Optional[LLMProvider]:
+class BudgetedProvider(LLMProvider):
+    """Records token usage per day and feature, and refuses calls once the daily budget is spent.
+    Every feature treats the refusal like any other LLM error: it falls back to the offline path."""
+
+    def __init__(self, inner: LLMProvider, store, feature: str, daily_tokens: int):
+        self.inner, self.store, self.feature, self.daily_tokens = inner, store, feature, daily_tokens
+        self.name, self.model = inner.name, inner.model
+
+    def used_today(self) -> int:
+        row = self.store._one("SELECT input_tokens + output_tokens AS n FROM llm_usage WHERE day = ? AND feature = ?",
+                              (time.strftime("%Y-%m-%d", time.gmtime()), self.feature))
+        return int(row["n"]) if row else 0
+
+    def generate_json(self, system: str, prompt: str, schema: dict) -> LLMResult:
+        if self.daily_tokens and self.used_today() >= self.daily_tokens:
+            raise LLMError(f"daily token budget for {self.feature} reached ({self.daily_tokens})")
+        res = self.inner.generate_json(system, prompt, schema)
+        self.store._exec("""INSERT INTO llm_usage (day, feature, calls, input_tokens, output_tokens) VALUES (?, ?, 1, ?, ?)
+                            ON CONFLICT(day, feature) DO UPDATE SET calls = llm_usage.calls + 1,
+                              input_tokens = llm_usage.input_tokens + excluded.input_tokens,
+                              output_tokens = llm_usage.output_tokens + excluded.output_tokens""",
+                         (time.strftime("%Y-%m-%d", time.gmtime()), self.feature, res.input_tokens, res.output_tokens))
+        return res
+
+
+def get_provider(settings, store=None, feature: str = "default") -> Optional[LLMProvider]:
     """None means: use the offline implementation."""
     if settings.llm_provider == "vertex":
-        return VertexGeminiProvider(settings.gcp_project, settings.vertex_location, settings.vertex_model)
+        inner = VertexGeminiProvider(settings.gcp_project, settings.vertex_location, settings.vertex_model)
+        if store is not None:
+            return BudgetedProvider(inner, store, feature, settings.llm_daily_token_budget)
+        return inner
     return None

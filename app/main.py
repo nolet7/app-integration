@@ -104,10 +104,16 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
         marketing = MarketingFileSource(path)
         return CompositeSource(marketing, IntakeSource(store)) if settings.intake_enabled else marketing
 
-    provider = get_provider(settings)
+    provider = get_provider(settings, store, "agent")
     provider_label = f"{provider.name}:{provider.model}" if provider else "offline (rules)"
-    intake = IntakeService(store, provider)
-    assistant = Assistant(store, provider, settings.crm_base_url)
+    intake = IntakeService(store, get_provider(settings, store, "extraction"))
+    embedder = None
+    if settings.llm_provider == "vertex" and settings.embedding_model:
+        from app.ai.rag import VertexEmbedder
+        embedder = VertexEmbedder(settings.gcp_project, settings.vertex_location, settings.embedding_model)
+    assistant = Assistant(store, get_provider(settings, store, "assistant"), settings.crm_base_url, embedder)
+    role_map = {k.strip().lower(): v.strip() for k, _, v in
+                (p.partition(":") for p in settings.assistant_role_map.split(",") if ":" in p)}
 
     def agent() -> ConflictTriageAgent:
         exports = [MarketingFileSource(p) for p in sorted(export_dir.glob("*.json"))] if export_dir.is_dir() else []
@@ -463,6 +469,10 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
         await verify_csrf(request)  # viewers may ask questions; asking changes nothing but the audit log
         form = await request.form()
         question, role = str(form.get("question") or ""), str(form.get("role") or "admin")
+        principal = request.state.principal
+        if principal.role != "operator":
+            # viewers cannot choose a role: they get the one mapped to their identity (analyst by default)
+            role = role_map.get(principal.name.lower(), "analyst")
         try:
             result = assistant.ask(question, role)
         except ValueError as exc:

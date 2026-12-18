@@ -46,6 +46,9 @@ class Settings:
     vertex_location: str = "us-central1"
     vertex_model: str = "gemini-2.5-flash"   # check the models enabled in your project
     assistant_keys: str = ""                 # "key1:sales,key2:marketing,key3:analyst"
+    assistant_role_map: str = ""             # iap users: "email:role,..." (otherwise viewers get analyst)
+    llm_daily_token_budget: int = 2_000_000  # per feature per day; 0 = unlimited
+    embedding_model: str = ""                # e.g. text-embedding-005: enables hybrid retrieval
     intake_enabled: bool = True
     # --- security ---
     api_keys: str = ""                       # SYNC_API_KEYS: comma-separated admin keys (rotation)
@@ -93,6 +96,9 @@ class Settings:
             vertex_location=e("VERTEX_LOCATION", "us-central1"),
             vertex_model=e("VERTEX_MODEL", "gemini-2.5-flash"),
             assistant_keys=e("ASSISTANT_KEYS", ""),
+            assistant_role_map=e("ASSISTANT_ROLE_MAP", ""),
+            llm_daily_token_budget=int(e("LLM_DAILY_TOKEN_BUDGET", "2000000")),
+            embedding_model=e("EMBEDDING_MODEL", ""),
             intake_enabled=e("INTAKE_ENABLED", "true").lower() == "true",
             crm_id_token_audience=e("CRM_ID_TOKEN_AUDIENCE", ""),
             api_keys=e("SYNC_API_KEYS", ""),

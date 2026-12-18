@@ -122,7 +122,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "intake":
         from app.ai.intake import IntakeService
         from app.ai.llm import get_provider
-        rows = IntakeService(SyncStore(settings.db_target), get_provider(settings)).process_folder(args.folder)
+        store = SyncStore(settings.db_target)
+        rows = IntakeService(store, get_provider(settings, store, "extraction")).process_folder(args.folder)
         for r in rows:
             print(f"{r['name']:28s} {r['status']:13s} {'; '.join(r['issues'])}")
     elif args.cmd == "smoke":

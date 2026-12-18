@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
+from app.ai.prompts import prompt
 from app.ai.llm import LLMError, LLMProvider
 from app.observability import get_logger, log
 from app.sync.mapping import map_marketing_contact
@@ -150,9 +151,7 @@ EXTRACTION_SCHEMA = {
     },
     "required": FIELDS + ["confidence"],
 }
-SYSTEM = ("You extract sales-lead contact details from business documents. Copy values exactly as they "
-          "appear in the document. Use null for anything not present; never guess or invent. "
-          "Give each field a confidence between 0 and 1.")
+PROMPT_VERSION, SYSTEM = prompt("extraction")
 
 
 def extract_llm(provider: LLMProvider, text: str, doc_kind: str) -> tuple[dict, dict, dict]:
@@ -185,7 +184,7 @@ def extract(text: str, doc_kind: str, name: str, provider: Optional[LLMProvider]
     if provider is not None:
         try:
             values, conf, usage = extract_llm(provider, text, doc_kind)
-            used = f"{provider.name}:{usage['model']}"
+            used = f"{provider.name}:{usage['model']}:{PROMPT_VERSION}"
         except LLMError as exc:
             issues.append(f"LLM unavailable, used offline extractor ({exc})")
             log(logger, 30, "llm extraction failed; falling back", error=str(exc)[:200])
