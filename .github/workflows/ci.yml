@@ -81,12 +81,9 @@ jobs:
       - name: Build image
         run: docker build -t crm-sync:${{ github.sha }} .
       - name: Scan image (Trivy, fail on HIGH/CRITICAL with a fix available)
-        uses: aquasecurity/trivy-action@0.33.1
-        with:
-          image-ref: crm-sync:${{ github.sha }}
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest \
+            image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress crm-sync:${{ github.sha }}
       - name: Compose smoke test
         env:
           FORCEFIELD_CLIENT_SECRET: ci-only-secret
