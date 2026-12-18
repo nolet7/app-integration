@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Unit, contract and integration tests
+        run: pytest -q
+      - name: Replay evaluation (quality gates)
+        run: python -m evals.replay
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: evals/results.*
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t crm-sync:${{ github.sha }} .
+      - name: Compose smoke test
+        env:
+          FORCEFIELD_CLIENT_SECRET: ci-only-secret
+          SYNC_API_KEY: ci-only-api-key
+        run: |
+          docker compose up -d --build
+          for i in $(seq 1 30); do curl -fs http://localhost:8000/health && break; sleep 2; done
+          pip install -r requirements.txt
+          SYNC_API_KEY=ci-only-api-key python -m app.cli smoke --url http://localhost:8000
+          docker compose down

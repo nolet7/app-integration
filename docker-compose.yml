@@ -1,0 +1,32 @@
+services:
+  forcefield:
+    build: .
+    command: ["sh", "-c", "uvicorn salesforce_clone.main:app --host 0.0.0.0 --port 8001"]
+    environment:
+      PORT: "8001"
+      FORCEFIELD_DB_PATH: /srv/data/forcefield.db
+      FORCEFIELD_CLIENT_ID: ${FORCEFIELD_CLIENT_ID:-forcefield-demo-client}
+      FORCEFIELD_CLIENT_SECRET: ${FORCEFIELD_CLIENT_SECRET:?set FORCEFIELD_CLIENT_SECRET in .env}
+      FORCEFIELD_FAULTS: ${FORCEFIELD_FAULTS:-}
+    ports: ["8001:8001"]
+    volumes: ["crm-data:/srv/data"]
+
+  sync:
+    build: .
+    depends_on:
+      forcefield:
+        condition: service_healthy
+    environment:
+      PORT: "8000"
+      CRM_BASE_URL: http://forcefield:8001
+      CRM_CLIENT_ID: ${FORCEFIELD_CLIENT_ID:-forcefield-demo-client}
+      CRM_CLIENT_SECRET: ${FORCEFIELD_CLIENT_SECRET:?set FORCEFIELD_CLIENT_SECRET in .env}
+      SYNC_DB_PATH: /srv/data/sync.db
+      SYNC_API_KEY: ${SYNC_API_KEY:?set SYNC_API_KEY in .env}
+      MARKETING_SOURCE_PATH: sample_data/marketing_leads_day1.json
+    ports: ["8000:8000"]
+    volumes: ["sync-data:/srv/data"]
+
+volumes:
+  crm-data:
+  sync-data:
