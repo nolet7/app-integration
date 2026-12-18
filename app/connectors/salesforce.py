@@ -41,8 +41,13 @@ class SalesforceAdapter(CRMAdapter):
         self.rng = rng or random.Random()
         self.stats = RequestStats()
         self.tokens = TokenManager(self.client, f"{settings.crm_base_url}/services/oauth2/token",
-                                   settings.crm_client_id, settings.crm_client_secret)
+                                   settings.crm_client_id, settings.crm_client_secret,
+                                   extra_headers=lambda: self.platform_headers())
         self.api = f"/services/data/{settings.crm_api_version}"
+        self.gcp_tokens = None
+        if settings.crm_id_token_audience:  # CRM is a private Cloud Run service
+            from app.auth.gcp import MetadataTokenSource
+            self.gcp_tokens = MetadataTokenSource()
         self._fields: dict[str, list[str]] = {}
 
     # ------------------------------------------------------------- transport
@@ -78,7 +83,7 @@ class SalesforceAdapter(CRMAdapter):
         while True:
             attempt += 1
             headers = {"Authorization": f"Bearer {self.tokens.get_token()}",
-                       "X-Correlation-ID": correlation_id.get(), **extra_headers}
+                       "X-Correlation-ID": correlation_id.get(), **self.platform_headers(), **extra_headers}
             self.stats.requests += 1
             try:
                 resp = self.client.request(method, url, headers=headers, **kwargs)
@@ -115,6 +120,12 @@ class SalesforceAdapter(CRMAdapter):
                 continue
             raise ConnectorError(f"{method} {path}: {status} {code} {message}".strip(),
                                  status=status, error_code=code, retryable=retryable)
+
+    def platform_headers(self) -> dict:
+        """Cloud Run IAM: a Google ID token in X-Serverless-Authorization, leaving Authorization to the CRM."""
+        if self.gcp_tokens is None:
+            return {}
+        return {"X-Serverless-Authorization": f"Bearer {self.gcp_tokens.id_token(self.settings.crm_id_token_audience)}"}
 
     def _wait(self, attempt: int, retry_after: str | None, method: str, path: str, reason: str) -> None:
         delay = self.backoff_delay(attempt, retry_after)

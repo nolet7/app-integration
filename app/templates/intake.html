@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRM Sync · Document intake</title>{% include "_style.html" %}</head>
+<body>
+{% set page = "intake" %}{% include "_header.html" %}
+<main>
+{% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+<div class="card">
+  <div class="hd"><h2>Add a document</h2><span class="muted small">Badge scan, business card, email signature or web inquiry text. Extractor: <code>{{ provider }}</code></span></div>
+  <div class="bd">
+    <form method="post" action="/ui/intake" style="display:grid;gap:8px">
+      <div class="controls">
+        <select name="doc_kind">{% for k in kinds %}<option value="{{ k }}">{{ k.replace('_', ' ') }}</option>{% endfor %}</select>
+        <input type="text" name="name" placeholder="Name (optional), e.g. booth-scan-17" style="max-width:320px">
+      </div>
+      <textarea name="text" rows="7" placeholder="Paste the document text here" required></textarea>
+      <div><button class="primary">Extract contact</button>
+        <span class="muted small">Accepted contacts are pushed to the CRM on the next sync run. Anything uncertain waits for review here.</span></div>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <div class="hd"><h2>Needs review ({{ review | length }})</h2><span class="muted small">Missing or low-confidence fields, possible duplicates, values not found in the document</span></div>
+  <table>
+    <tr><th>#</th><th>Document</th><th>Extracted contact (confidence)</th><th>Why it needs review</th><th>Decision</th></tr>
+    {% for r in review %}
+    <tr>
+      <td>{{ r.id }}</td>
+      <td>{{ r.name }}<br><span class="muted small">{{ r.doc_kind.replace('_', ' ') }} · {{ r.provider }}</span></td>
+      <td class="small">
+        <form method="post" action="/ui/intake/{{ r.id }}/review" id="f{{ r.id }}">
+        {% for f in ['first_name','last_name','company_name','job_title','email','phone'] %}
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:3px">
+            <span class="muted" style="width:90px">{{ f.replace('_', ' ') }}</span>
+            <input type="text" name="{{ f }}" value="{{ r.contact[f] or '' }}" style="padding:3px 6px">
+            <span class="conf pill {{ 'ok' if r.confidence[f] >= 0.7 else 'warn' if r.confidence[f] > 0 else 'err' }}">{{ '%.2f' % r.confidence[f] }}</span>
+          </div>
+        {% endfor %}
+        </form>
+      </td>
+      <td class="small">{% for i in r.issues %}<div>• {{ i }}</div>{% endfor %}</td>
+      <td><div style="display:flex;flex-direction:column;gap:6px">
+        <button class="small primary" form="f{{ r.id }}" name="decision" value="accept">Accept (with edits)</button>
+        <button class="small" form="f{{ r.id }}" name="decision" value="reject">Reject</button></div></td>
+    </tr>
+    {% else %}<tr><td colspan="5" class="muted">Nothing waiting for review.</td></tr>{% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <div class="hd"><h2>Recent documents</h2></div>
+  <table>
+    <tr><th>#</th><th>Document</th><th>Status</th><th>Contact</th><th>Provider</th><th>Received</th></tr>
+    {% for r in recent %}
+    <tr><td>{{ r.id }}</td><td>{{ r.name }}</td>
+      <td><span class="pill {{ 'ok' if r.status == 'accepted' else 'warn' if r.status == 'needs_review' else 'err' }}">{{ r.status.replace('_', ' ') }}</span></td>
+      <td>{{ r.contact.first_name or '' }} {{ r.contact.last_name or '' }}{% if r.contact.company_name %} · {{ r.contact.company_name }}{% endif %}<br><code>MKT-{{ r.contact.contact_id }}</code></td>
+      <td class="small">{{ r.provider }}</td><td class="muted small">{{ r.received_at }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No documents yet.</td></tr>{% endfor %}
+  </table>
+</div>
+</main>
+</body>
+</html>

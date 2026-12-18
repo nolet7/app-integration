@@ -17,7 +17,8 @@ class AuthError(Exception):
 
 
 class TokenManager:
-    def __init__(self, client: httpx.Client, token_url: str, client_id: str, client_secret: str):
+    def __init__(self, client: httpx.Client, token_url: str, client_id: str, client_secret: str,
+                 extra_headers=None):
         self.client = client
         self.token_url = token_url
         self.client_id = client_id
@@ -26,6 +27,7 @@ class TokenManager:
         self._instance_url: str | None = None
         self._lock = threading.Lock()
         self.refresh_count = 0
+        self.extra_headers = extra_headers or (lambda: {})
 
     @property
     def instance_url(self) -> str | None:
@@ -41,7 +43,7 @@ class TokenManager:
                 "grant_type": "client_credentials",
                 "client_id": self.client_id,
                 "client_secret": self.client_secret,
-            })
+            }, headers=self.extra_headers())
             if resp.status_code != 200:
                 try:
                     detail = resp.json().get("error_description", resp.text)

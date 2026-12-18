@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRM Sync · Ask the CRM</title>{% include "_style.html" %}</head>
+<body>
+{% set page = "assistant" %}{% include "_header.html" %}
+<main>
+<div class="card">
+  <div class="hd"><h2>Ask the CRM</h2><span class="muted small">Answers come only from synced records the chosen role may see, with citations. Generator: <code>{{ provider }}</code></span></div>
+  <div class="bd">
+    <form method="post" action="/ui/assistant" style="display:grid;gap:8px">
+      <input type="text" name="question" value="{{ question or '' }}" placeholder="e.g. Which opportunities are in negotiation and how much are they worth?" required>
+      <div class="controls">
+        <label class="small muted">View as role</label>
+        <select name="role">{% for r in roles %}<option {{ 'selected' if r == role }}>{{ r }}</option>{% endfor %}</select>
+        <button class="primary">Ask</button>
+        <span class="muted small">admin/sales: everything · marketing: leads only · analyst: no email or phone</span>
+      </div>
+    </form>
+  </div>
+</div>
+{% if result %}
+<div class="card">
+  <div class="hd"><h2>Answer</h2>
+    <span class="pill {{ 'ok' if result.grounded else 'warn' }}">{{ 'grounded' if result.grounded else 'no answer found' }}</span>
+    <span class="muted small">role {{ result.role }} · {{ result.provider }} · {{ result.latency_ms }} ms · {{ result.retrieved | length }} records retrieved</span></div>
+  <div class="bd"><div class="answer">{{ result.answer }}</div></div>
+  <table>
+    <tr><th>Citation</th><th>Type</th><th>Record</th></tr>
+    {% for c in result.citations %}
+    <tr><td><code>{{ c.id }}</code></td><td>{{ c.entity }}</td><td>{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title }}</a>{% else %}{{ c.title }}{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+<div class="card">
+  <div class="hd"><h2>Audit log</h2><span class="muted small">every question, who asked (role), what was retrieved and cited</span></div>
+  <table>
+    <tr><th>#</th><th>Asked (UTC)</th><th>Role</th><th>Question</th><th class="num">Retrieved</th><th class="num">Cited</th><th>Grounded</th><th>Provider</th><th class="num">ms</th><th class="num">Tokens in/out</th></tr>
+    {% for q in queries %}
+    <tr><td>{{ q.id }}</td><td class="muted small">{{ q.asked_at }}</td><td>{{ q.role }}</td><td>{{ q.question }}</td>
+      <td class="num">{{ q.retrieved_ids | length }}</td><td class="num">{{ q.cited_ids | length }}</td>
+      <td><span class="pill {{ 'ok' if q.grounded else 'warn' }}">{{ 'yes' if q.grounded else 'no' }}</span></td>
+      <td class="small">{{ q.provider }}</td><td class="num">{{ '%.0f' % q.latency_ms }}</td><td class="num">{{ q.input_tokens }} / {{ q.output_tokens }}</td></tr>
+    {% else %}<tr><td colspan="10" class="muted">No questions yet.</td></tr>{% endfor %}
+  </table>
+</div>
+</main>
+</body>
+</html>

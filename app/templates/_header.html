@@ -1,0 +1,11 @@
+<header>
+  <div class="brand">CRM Sync</div>
+  <div class="sub">Marketing → Forcefield CRM → canonical store</div>
+  <a href="{{ crm_url }}" target="_blank" rel="noopener">Open CRM ↗</a>
+</header>
+<nav class="sub">
+  <a href="/" class="{{ 'on' if page == 'sync' }}">Sync &amp; conflicts</a>
+  <a href="/ui/intake" class="{{ 'on' if page == 'intake' }}">Document intake</a>
+  <a href="/ui/assistant" class="{{ 'on' if page == 'assistant' }}">Ask the CRM</a>
+  <a href="/ui/agent" class="{{ 'on' if page == 'agent' }}">Conflict agent</a>
+</nav>
