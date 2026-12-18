@@ -8,11 +8,18 @@ ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /build
 COPY requirements.txt .
 # Hash-checked install of runtime dependencies only (no test tools in the image)
-RUN python -m venv /venv && /venv/bin/pip install --require-hashes -r requirements.txt
+RUN python -m venv /venv && /venv/bin/pip install --require-hashes -r requirements.txt \
+ && /venv/bin/pip uninstall -y pip   # the app environment needs no installer at runtime
 
 FROM ${PYTHON_IMAGE} AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/venv/bin:$PATH PORT=8000
-RUN useradd --create-home --uid 10001 appuser && mkdir -p /srv/data && chown appuser /srv/data
+# Security updates for OS packages, and no packaging tools in the runtime image (smaller attack surface;
+# Trivy flags the setuptools/wheel versions bundled with the base image).
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall -y setuptools wheel pip \
+ && useradd --create-home --uid 10001 appuser && mkdir -p /srv/data && chown appuser /srv/data
 WORKDIR /srv
 COPY --from=build /venv /venv
 COPY --chown=appuser app ./app
