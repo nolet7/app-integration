@@ -1,0 +1,40 @@
+{
+  "status": 200,
+  "body": {
+    "totalSize": 5,
+    "done": false,
+    "records": [
+      {
+        "attributes": {
+          "type": "Account",
+          "url": "/services/data/v59.0/sobjects/Account/001FJ2ijBtqPI0bAAA"
+        },
+        "Id": "001FJ2ijBtqPI0bAAA",
+        "Name": "Atlaspoint Retail",
+        "Industry": "Retail",
+        "SystemModstamp": "2026-12-14T09:00:00.000+0000"
+      },
+      {
+        "attributes": {
+          "type": "Account",
+          "url": "/services/data/v59.0/sobjects/Account/001WKEd6dYVxeCUAAA"
+        },
+        "Id": "001WKEd6dYVxeCUAAA",
+        "Name": "Beacongate Financial",
+        "Industry": "Finance",
+        "SystemModstamp": "2026-12-14T09:00:00.000+0000"
+      },
+      {
+        "attributes": {
+          "type": "Account",
+          "url": "/services/data/v59.0/sobjects/Account/001gPobbLFoFZlvAAA"
+        },
+        "Id": "001gPobbLFoFZlvAAA",
+        "Name": "Beaconpoint Retail",
+        "Industry": "Retail",
+        "SystemModstamp": "2026-12-14T09:00:00.000+0000"
+      }
+    ],
+    "nextRecordsUrl": "/services/data/v59.0/query/01gaea3de22e500-3"
+  }
+}

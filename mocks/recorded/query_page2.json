@@ -1,0 +1,29 @@
+{
+  "status": 200,
+  "body": {
+    "totalSize": 5,
+    "done": true,
+    "records": [
+      {
+        "attributes": {
+          "type": "Account",
+          "url": "/services/data/v59.0/sobjects/Account/001YLr2X6CXblSNAAA"
+        },
+        "Id": "001YLr2X6CXblSNAAA",
+        "Name": "Bluefield Analytics",
+        "Industry": "Technology",
+        "SystemModstamp": "2026-12-14T09:00:00.000+0000"
+      },
+      {
+        "attributes": {
+          "type": "Account",
+          "url": "/services/data/v59.0/sobjects/Account/001ethR8N29K0BAAAA"
+        },
+        "Id": "001ethR8N29K0BAAAA",
+        "Name": "Blueline Logistics",
+        "Industry": "Transportation",
+        "SystemModstamp": "2026-12-14T09:00:00.000+0000"
+      }
+    ]
+  }
+}

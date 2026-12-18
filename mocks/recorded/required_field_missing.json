@@ -1,0 +1,13 @@
+{
+  "status": 400,
+  "body": [
+    {
+      "message": "Required fields are missing: [LastName, Company]",
+      "errorCode": "REQUIRED_FIELD_MISSING",
+      "fields": [
+        "LastName",
+        "Company"
+      ]
+    }
+  ]
+}

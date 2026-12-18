@@ -1,0 +1,32 @@
+{
+  "status": 200,
+  "body": {
+    "attributes": {
+      "type": "Lead",
+      "url": "/services/data/v59.0/sobjects/Lead/00Qwk1Emju3JiReAAA"
+    },
+    "FirstName": null,
+    "LastName": "Recorded",
+    "Company": "Fixture Co",
+    "Title": null,
+    "Email": null,
+    "Phone": "+1 555 0100",
+    "Status": "Open - Not Contacted",
+    "LeadSource": null,
+    "Industry": null,
+    "Rating": null,
+    "Description": null,
+    "IsConverted": false,
+    "ConvertedAccountId": null,
+    "ConvertedOpportunityId": null,
+    "External_Id__c": "MKT-REC-1",
+    "Id": "00Qwk1Emju3JiReAAA",
+    "IsDeleted": false,
+    "OwnerId": "005000000000001AAA",
+    "CreatedDate": "2026-12-14T09:00:00.000+0000",
+    "CreatedById": "005000000000001AAA",
+    "LastModifiedDate": "2026-12-14T09:00:00.000+0000",
+    "LastModifiedById": "005000000000001AAA",
+    "SystemModstamp": "2026-12-14T09:00:00.000+0000"
+  }
+}

@@ -1,0 +1,401 @@
+{
+  "status": 200,
+  "body": {
+    "name": "Account",
+    "label": "Account",
+    "labelPlural": "Accounts",
+    "keyPrefix": "001",
+    "createable": true,
+    "updateable": true,
+    "deletable": true,
+    "queryable": true,
+    "fields": [
+      {
+        "name": "Id",
+        "label": "Id",
+        "type": "id",
+        "createable": false,
+        "updateable": false,
+        "nillable": false,
+        "externalId": false,
+        "picklistValues": []
+      },
+      {
+        "name": "IsDeleted",
+        "label": "IsDeleted",
+        "type": "boolean",
+        "createable": false,
+        "updateable": false,
+        "nillable": false,
+        "externalId": false,
+        "picklistValues": []
+      },
+      {
+        "name": "OwnerId",
+        "label": "OwnerId",
+        "type": "reference",
+        "createable": false,
+        "updateable": false,
+        "nillable": false,
+        "externalId": false,
+        "picklistValues": []
+      },
+      {
+        "name": "CreatedDate",
+        "label": "CreatedDate",
+        "type": "datetime",
+        "createable": false,
+        "updateable": false,
+        "nillable": false,
+        "externalId": false,
+        "picklistValues": []
+      },
+      {
+        "name": "CreatedById",
+        "label": "CreatedById",
+        "type": "reference",
+        "createable": false,
+        "updateable": false,
+        "nillable": false,
+        "externalId": false,
+        "picklistValues": []
+      },
+      {
+        "name": "LastModifiedDate",
+        "label": "LastModifiedDate",
+        "type": "datetime",
+        "createable": false,
+        "updateable": false,
+        "nillable": false,
+        "externalId": false,
+        "picklistValues": []
+      },
+      {
+        "name": "LastModifiedById",
+        "label": "LastModifiedById",
+        "type": "reference",
+        "createable": false,
+        "updateable": false,
+        "nillable": false,
+        "externalId": false,
+        "picklistValues": []
+      },
+      {
+        "name": "SystemModstamp",
+        "label": "SystemModstamp",
+        "type": "datetime",
+        "createable": false,
+        "updateable": false,
+        "nillable": false,
+        "externalId": false,
+        "picklistValues": []
+      },
+      {
+        "name": "Name",
+        "label": "Account Name",
+        "type": "string",
+        "length": 255,
+        "createable": true,
+        "updateable": true,
+        "nillable": false,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [],
+        "picklistValues": []
+      },
+      {
+        "name": "Industry",
+        "label": "Industry",
+        "type": "picklist",
+        "length": 0,
+        "createable": true,
+        "updateable": true,
+        "nillable": true,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [],
+        "picklistValues": [
+          {
+            "value": "Agriculture",
+            "label": "Agriculture",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Banking",
+            "label": "Banking",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Biotechnology",
+            "label": "Biotechnology",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Construction",
+            "label": "Construction",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Consulting",
+            "label": "Consulting",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Education",
+            "label": "Education",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Electronics",
+            "label": "Electronics",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Energy",
+            "label": "Energy",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Engineering",
+            "label": "Engineering",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Finance",
+            "label": "Finance",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Healthcare",
+            "label": "Healthcare",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Hospitality",
+            "label": "Hospitality",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Insurance",
+            "label": "Insurance",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Manufacturing",
+            "label": "Manufacturing",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Media",
+            "label": "Media",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Retail",
+            "label": "Retail",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Technology",
+            "label": "Technology",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Telecommunications",
+            "label": "Telecommunications",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Transportation",
+            "label": "Transportation",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Utilities",
+            "label": "Utilities",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Other",
+            "label": "Other",
+            "active": true,
+            "defaultValue": false
+          }
+        ]
+      },
+      {
+        "name": "Type",
+        "label": "Type",
+        "type": "picklist",
+        "length": 0,
+        "createable": true,
+        "updateable": true,
+        "nillable": true,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [],
+        "picklistValues": [
+          {
+            "value": "Prospect",
+            "label": "Prospect",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Customer - Direct",
+            "label": "Customer - Direct",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Customer - Channel",
+            "label": "Customer - Channel",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Partner",
+            "label": "Partner",
+            "active": true,
+            "defaultValue": false
+          },
+          {
+            "value": "Other",
+            "label": "Other",
+            "active": true,
+            "defaultValue": false
+          }
+        ]
+      },
+      {
+        "name": "Website",
+        "label": "Website",
+        "type": "url",
+        "length": 255,
+        "createable": true,
+        "updateable": true,
+        "nillable": true,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [],
+        "picklistValues": []
+      },
+      {
+        "name": "Phone",
+        "label": "Phone",
+        "type": "phone",
+        "length": 40,
+        "createable": true,
+        "updateable": true,
+        "nillable": true,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [],
+        "picklistValues": []
+      },
+      {
+        "name": "BillingCity",
+        "label": "Billing City",
+        "type": "string",
+        "length": 40,
+        "createable": true,
+        "updateable": true,
+        "nillable": true,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [],
+        "picklistValues": []
+      },
+      {
+        "name": "BillingCountry",
+        "label": "Billing Country",
+        "type": "string",
+        "length": 80,
+        "createable": true,
+        "updateable": true,
+        "nillable": true,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [],
+        "picklistValues": []
+      },
+      {
+        "name": "AnnualRevenue",
+        "label": "Annual Revenue",
+        "type": "currency",
+        "length": 0,
+        "createable": true,
+        "updateable": true,
+        "nillable": true,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [],
+        "picklistValues": []
+      },
+      {
+        "name": "NumberOfEmployees",
+        "label": "Employees",
+        "type": "int",
+        "length": 0,
+        "createable": true,
+        "updateable": true,
+        "nillable": true,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [],
+        "picklistValues": []
+      },
+      {
+        "name": "Description",
+        "label": "Description",
+        "type": "textarea",
+        "length": 32000,
+        "createable": true,
+        "updateable": true,
+        "nillable": true,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [],
+        "picklistValues": []
+      },
+      {
+        "name": "External_Id__c",
+        "label": "External Id",
+        "type": "string",
+        "length": 80,
+        "createable": true,
+        "updateable": true,
+        "nillable": true,
+        "externalId": true,
+        "unique": true,
+        "referenceTo": [],
+        "picklistValues": []
+      }
+    ],
+    "urls": {
+      "sobject": "/services/data/v59.0/sobjects/Account",
+      "describe": "/services/data/v59.0/sobjects/Account/describe",
+      "rowTemplate": "/services/data/v59.0/sobjects/Account/{ID}"
+    }
+  }
+}
