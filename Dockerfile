@@ -9,7 +9,7 @@ WORKDIR /build
 COPY requirements.txt .
 # Hash-checked install of runtime dependencies only (no test tools in the image)
 RUN python -m venv /venv && /venv/bin/pip install --require-hashes -r requirements.txt \
- && /venv/bin/pip uninstall -y pip   # the app environment needs no installer at runtime
+ && /venv/bin/pip uninstall -y setuptools pip   # the app needs no installer or build tools at runtime
 
 FROM ${PYTHON_IMAGE} AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/venv/bin:$PATH PORT=8000
