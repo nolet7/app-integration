@@ -1,0 +1,95 @@
+{
+  "clean": {
+    "faults": {},
+    "metrics": {
+      "sync_success_rate": 1.0,
+      "records_reconciled_pct": 100.0,
+      "retry_rate": 0.0,
+      "conflict_rate": 0.069,
+      "conflict_precision": 1.0,
+      "conflict_recall": 1.0,
+      "duplicates_created": 0,
+      "records_lost": 0,
+      "rep_edits_overwritten": 0,
+      "rejected_ok": true,
+      "dedup_ok": true,
+      "http_requests": 51.0,
+      "retries": 0.0,
+      "failed_records": 0
+    },
+    "passed": true,
+    "failures": []
+  },
+  "flaky_10pct": {
+    "faults": {
+      "rate_limit": 0.05,
+      "server_error": 0.05
+    },
+    "metrics": {
+      "sync_success_rate": 1.0,
+      "records_reconciled_pct": 100.0,
+      "retry_rate": 0.1293,
+      "conflict_rate": 0.069,
+      "conflict_precision": 1.0,
+      "conflict_recall": 1.0,
+      "duplicates_created": 0,
+      "records_lost": 0,
+      "rep_edits_overwritten": 0,
+      "rejected_ok": true,
+      "dedup_ok": true,
+      "http_requests": 58.7,
+      "retries": 7.7,
+      "failed_records": 0
+    },
+    "passed": true,
+    "failures": []
+  },
+  "flaky_30pct": {
+    "faults": {
+      "rate_limit": 0.15,
+      "server_error": 0.1,
+      "commit_then_fail": 0.05
+    },
+    "metrics": {
+      "sync_success_rate": 1.0,
+      "records_reconciled_pct": 100.0,
+      "retry_rate": 0.2648,
+      "conflict_rate": 0.069,
+      "conflict_precision": 1.0,
+      "conflict_recall": 1.0,
+      "duplicates_created": 0,
+      "records_lost": 0,
+      "rep_edits_overwritten": 0,
+      "rejected_ok": true,
+      "dedup_ok": true,
+      "http_requests": 69.7,
+      "retries": 18.7,
+      "failed_records": 0
+    },
+    "passed": true,
+    "failures": []
+  },
+  "lost_writes": {
+    "faults": {
+      "commit_then_fail": 0.3
+    },
+    "metrics": {
+      "sync_success_rate": 1.0,
+      "records_reconciled_pct": 100.0,
+      "retry_rate": 0.2007,
+      "conflict_rate": 0.069,
+      "conflict_precision": 1.0,
+      "conflict_recall": 1.0,
+      "duplicates_created": 0,
+      "records_lost": 0,
+      "rep_edits_overwritten": 0,
+      "rejected_ok": true,
+      "dedup_ok": true,
+      "http_requests": 64.0,
+      "retries": 13.0,
+      "failed_records": 0
+    },
+    "passed": true,
+    "failures": []
+  }
+}
