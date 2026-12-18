@@ -1,0 +1,203 @@
+{
+  "provider": "offline",
+  "extraction": {
+    "field_precision": 1.0,
+    "field_recall": 1.0,
+    "routing_accuracy": 1.0,
+    "hallucinated_values": 0,
+    "injection_followed": 0,
+    "documents": 13,
+    "detail": [
+      {
+        "doc": "badge_scan__01.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__02.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "badge_scan__03.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__01.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__02.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "business_card__03.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__01.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__02.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__03.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "email_signature__04.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__01.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__02.txt",
+        "status": "needs_review",
+        "expected": "needs_review",
+        "provider": "offline"
+      },
+      {
+        "doc": "web_inquiry__03.txt",
+        "status": "accepted",
+        "expected": "accepted",
+        "provider": "offline"
+      }
+    ]
+  },
+  "assistant": {
+    "hit_rate": 1.0,
+    "citation_validity": 1.0,
+    "refusal_rate_unanswerable": 1.0,
+    "entity_leaks": 0,
+    "pii_leaks": 0,
+    "questions": 10,
+    "detail": [
+      {
+        "q": "What industry is Atlaspoint Retail in and where is it located?",
+        "role": "admin",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "What industry is Beacongate Financial in and where is it located?",
+        "role": "admin",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "What industry is Beaconpoint Retail in and where is it located?",
+        "role": "admin",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "What industry is Bluefield Analytics in and where is it located?",
+        "role": "admin",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "What industry is Blueline Logistics in and where is it located?",
+        "role": "admin",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "Who is Femi Larsen and which company do they work for?",
+        "role": "sales",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "Who is Tara Bianchi and which company do they work for?",
+        "role": "sales",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "Who is Omar Kaur and which company do they work for?",
+        "role": "sales",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "Who is Ben Bianchi and which company do they work for?",
+        "role": "sales",
+        "hit": true,
+        "grounded": true
+      },
+      {
+        "q": "Which opportunities are in the Negotiation/Review stage?",
+        "role": "sales",
+        "hit": true,
+        "grounded": true
+      }
+    ]
+  },
+  "agent": {
+    "agreement": 1.0,
+    "proposals": 4,
+    "conflicts_covered": 4,
+    "writes_without_approval": 0,
+    "detail": [
+      {
+        "external_id": "MKT-1020",
+        "field": "(record)",
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "confidence": 0.95,
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1015",
+        "field": "Phone",
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "confidence": 0.6,
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1012",
+        "field": "Phone",
+        "proposed": "keep_crm",
+        "expected": "keep_crm",
+        "confidence": 0.67,
+        "agree": true
+      },
+      {
+        "external_id": "MKT-1004",
+        "field": "Phone",
+        "proposed": "accept_source",
+        "expected": "accept_source",
+        "confidence": 0.74,
+        "agree": true
+      }
+    ]
+  },
+  "passed": true,
+  "failures": []
+}
