@@ -65,6 +65,11 @@ def create_app(
     fault_seed: int | None = None,
     clock: Callable[[], datetime] | None = None,
     seed_data: bool | None = None,
+    strict_limits: bool | None = None,
+    daily_api_limit: int | None = None,
+    org_rules: bool | None = None,
+    admin_key: str | None = None,
+    ui_password: str | None = None,
 ) -> FastAPI:
     _load_dotenv()
     db_path = db_path or os.getenv("FORCEFIELD_DB_PATH", "./data/forcefield.db")
@@ -74,14 +79,24 @@ def create_app(
     faults = faults if faults is not None else os.getenv("FORCEFIELD_FAULTS", "")
     seed_env = os.getenv("FORCEFIELD_FAULT_SEED")
     fault_seed = fault_seed if fault_seed is not None else (int(seed_env) if seed_env else None)
+    env_bool = lambda k, d: os.getenv(k, d).lower() == "true"  # noqa: E731
+    # strict: Salesforce's real minimum query batch (200). Tests turn it off to exercise paging on small data.
+    strict_limits = strict_limits if strict_limits is not None else env_bool("FORCEFIELD_STRICT_LIMITS", "true")
+    daily_api_limit = daily_api_limit or int(os.getenv("FORCEFIELD_DAILY_API_LIMIT", str(DAILY_API_LIMIT)))
+    org_rules = org_rules if org_rules is not None else env_bool("FORCEFIELD_ORG_RULES", "true")
+    admin_key = admin_key if admin_key is not None else os.getenv("FORCEFIELD_ADMIN_KEY", "")
+    ui_password = ui_password if ui_password is not None else os.getenv("FORCEFIELD_UI_PASSWORD", "")
 
     app = FastAPI(title="Forcefield CRM (Salesforce-style mock)", version="1.0.0")
-    store = Store(db_path, clock=clock)
+    store = Store(db_path, clock=clock, org_rules=org_rules)
     app.state.store = store
     app.state.faults = FaultInjector(FaultInjector.parse(faults), seed=fault_seed)
     app.state.tokens: dict[str, float] = {}
     app.state.cursors: dict[str, list[dict]] = {}
     app.state.api_calls = 0
+    app.state.api_day = date.today()
+    app.state.daily_limit = daily_api_limit
+    app.state.strict = strict_limits
     app.state.client_id = client_id
     app.state.client_secret = client_secret
     app.state.token_ttl = token_ttl
@@ -99,11 +114,29 @@ def create_app(
         request.state.fault = None
         response = await call_next(request)
         response.headers["X-Correlation-ID"] = cid
-        if request.url.path.startswith("/services/"):
+        if request.url.path.startswith("/services/data"):
             app.state.api_calls += 1
-            response.headers["Sforce-Limit-Info"] = f"api-usage={app.state.api_calls}/{DAILY_API_LIMIT}"
+            response.headers["Sforce-Limit-Info"] = f"api-usage={app.state.api_calls}/{app.state.daily_limit}"
             store.log_request(request.method, request.url.path, response.status_code, cid, request.state.fault)
         return response
+
+    @app.middleware("http")
+    async def ui_auth(request: Request, call_next):
+        """Optional password for the web UI (set FORCEFIELD_UI_PASSWORD when the clone is reachable by others)."""
+        path = request.url.path
+        if ui_password and not path.startswith(("/services/", "/admin/", "/health")):
+            import base64
+            header = request.headers.get("Authorization", "")
+            ok = False
+            if header.startswith("Basic "):
+                try:
+                    _, _, pw = base64.b64decode(header[6:]).decode().partition(":")
+                    ok = secrets.compare_digest(pw, ui_password)
+                except Exception:
+                    ok = False
+            if not ok:
+                return Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="Forcefield CRM"'})
+        return await call_next(request)
 
     @app.exception_handler(ApiError)
     async def api_error_handler(request: Request, exc: ApiError):
@@ -115,15 +148,28 @@ def create_app(
         expires = app.state.tokens.get(token or "")
         if not token or expires is None or expires < time.time():
             raise ApiError(401, "INVALID_SESSION_ID", "Session expired or invalid")
+        if app.state.api_day != date.today():  # the rolling 24h allocation, simplified to a calendar day
+            app.state.api_day, app.state.api_calls = date.today(), 0
+        if app.state.api_calls >= app.state.daily_limit:
+            request.state.fault = "daily_limit"
+            raise ApiError(403, "REQUEST_LIMIT_EXCEEDED", "TotalRequests Limit exceeded.")
         f: FaultInjector = app.state.faults
         if f.config.latency_ms:
             time.sleep(f.config.latency_ms / 1000)
         if f.roll("rate_limit"):
+            # Transient throttling (too many concurrent long-running requests), unlike the daily limit above.
             request.state.fault = "rate_limit"
-            raise ApiError(403, "REQUEST_LIMIT_EXCEEDED", "TotalRequests Limit exceeded.")
+            raise ApiError(403, "REQUEST_LIMIT_EXCEEDED", "ConcurrentPerOrgLongTxn Limit exceeded.")
         if f.roll("server_error"):
             request.state.fault = "server_error"
             raise ApiError(503, "SERVER_UNAVAILABLE", "Server temporarily unavailable. Please retry.")
+
+    def require_admin(request: Request) -> None:
+        if admin_key and not secrets.compare_digest(request.headers.get("X-Admin-Key", ""), admin_key):
+            raise ApiError(401, "INVALID_AUTH", "admin key required")
+
+    def allow_duplicates(request: Request) -> bool:
+        return "allowsave=true" in request.headers.get("Sforce-Duplicate-Rule-Header", "").replace(" ", "").lower()
 
     def maybe_lose_response(request: Request) -> None:
         """Called after a write has committed: optionally drop the response."""
@@ -182,7 +228,8 @@ def create_app(
 
     @app.get(f"{BASE}/limits", dependencies=[Depends(api_guard)])
     def limits():
-        return {"DailyApiRequests": {"Max": DAILY_API_LIMIT, "Remaining": DAILY_API_LIMIT - app.state.api_calls}}
+        return {"DailyApiRequests": {"Max": app.state.daily_limit,
+                                     "Remaining": max(0, app.state.daily_limit - app.state.api_calls)}}
 
     @app.get(f"{BASE}/sobjects", dependencies=[Depends(api_guard)])
     def sobjects():
@@ -212,7 +259,7 @@ def create_app(
             if prior:
                 return JSONResponse(status_code=prior[0], content=prior[1],
                                     headers={"Idempotent-Replayed": "true"})
-        rec = store.insert(obj, await json_body(request))
+        rec = store.insert(obj, await json_body(request), allow_duplicates=allow_duplicates(request))
         body = {"id": rec["Id"], "success": True, "errors": []}
         if key:
             store.idem_put(f"{obj}:{key}", 201, body)
@@ -269,7 +316,7 @@ def create_app(
         payload.pop(fname, None)
         existing = store.find_by(obj, fname, value)
         if existing is None:
-            rec = store.insert(obj, {**payload, fname: value})
+            rec = store.insert(obj, {**payload, fname: value}, allow_duplicates=allow_duplicates(request))
             status, body = 201, {"id": rec["Id"], "success": True, "errors": [], "created": True}
         else:
             store.update(obj, existing["Id"], payload)
@@ -290,7 +337,7 @@ def create_app(
         opts = request.headers.get("Sforce-Query-Options", "")
         for part in opts.split(","):
             if part.strip().startswith("batchSize="):
-                return max(1, min(2000, int(part.split("=", 1)[1])))
+                return max(200 if app.state.strict else 1, min(2000, int(part.split("=", 1)[1])))
         return 200
 
     @app.get(f"{BASE}/query", dependencies=[Depends(api_guard)])
@@ -308,6 +355,54 @@ def create_app(
             app.state.cursors.pop(next(iter(app.state.cursors)))
         return page(locator, rows, 0, size, total)
 
+    @app.get(f"{BASE}/queryAll", dependencies=[Depends(api_guard)])
+    def query_all(q: str, request: Request):
+        """Like /query but includes deleted and merged records (IsDeleted = true)."""
+        parsed = soql.parse(q)
+        total, rows = soql.execute(store, parsed, include_deleted=True)
+        size = batch_size(request)
+        if len(rows) <= size:
+            return {"totalSize": total, "done": True, "records": rows}
+        locator = "01g" + secrets.token_hex(6)
+        app.state.cursors[locator] = rows
+        return page(locator, rows, 0, size, total)
+
+    @app.patch(f"{BASE}/composite/sobjects/{{obj}}/{{field}}", dependencies=[Depends(api_guard)])
+    async def composite_upsert(obj: str, field: str, request: Request):
+        """sObject Collections upsert: up to 200 records in one call, per-record results (allOrNone=false)."""
+        obj = obj_or_404(obj)
+        fname = ext_field(obj, field)
+        body = await json_body(request)
+        records = body.get("records") or []
+        if len(records) > 200:
+            raise ApiError(400, "EXCEEDED_ID_LIMIT", "record limit exceeded: more than 200 records")
+        if body.get("allOrNone"):
+            raise ApiError(400, "INVALID_INPUT", "allOrNone=true is not supported by this mock")
+        dupes_ok = allow_duplicates(request)
+        results = []
+        for raw in records:
+            payload = {k: v for k, v in raw.items() if k != "attributes"}
+            value = payload.pop(fname, None)
+            if not value:
+                results.append({"success": False, "errors": [{"statusCode": "REQUIRED_FIELD_MISSING",
+                                                              "message": f"{fname} is required", "fields": [fname]}]})
+                continue
+            try:
+                existing = store.find_by(obj, fname, value)
+                if existing is None:
+                    rec = store.insert(obj, {**payload, fname: value}, allow_duplicates=dupes_ok)
+                    results.append({"id": rec["Id"], "success": True, "errors": [], "created": True})
+                else:
+                    store.update(obj, existing["Id"], payload)
+                    results.append({"id": existing["Id"], "success": True, "errors": [], "created": False})
+            except ApiError as e:
+                err = {"statusCode": e.error_code, "message": e.message, "fields": e.fields}
+                if e.extra:
+                    err.update(e.extra)
+                results.append({"success": False, "errors": [err]})
+        maybe_lose_response(request)
+        return results
+
     @app.get(f"{BASE}/query/{{cursor}}", dependencies=[Depends(api_guard)])
     def query_more(cursor: str, request: Request):
         locator, _, start = cursor.rpartition("-")
@@ -317,11 +412,11 @@ def create_app(
         return page(locator, rows, int(start), batch_size(request), len(rows))
 
     # ------------------------------------------------------------------ admin
-    @app.get("/admin/faults")
+    @app.get("/admin/faults", dependencies=[Depends(require_admin)])
     def get_faults():
         return app.state.faults.snapshot()
 
-    @app.post("/admin/faults")
+    @app.post("/admin/faults", dependencies=[Depends(require_admin)])
     async def set_faults(request: Request):
         body = await request.json()
         seed = body.pop("seed", None)
@@ -330,13 +425,13 @@ def create_app(
             app.state.faults.reseed(int(seed))
         return app.state.faults.snapshot()
 
-    @app.post("/admin/revoke-tokens")
+    @app.post("/admin/revoke-tokens", dependencies=[Depends(require_admin)])
     def revoke_tokens():
         n = len(app.state.tokens)
         app.state.tokens.clear()
         return {"revoked": n}
 
-    @app.post("/admin/reset")
+    @app.post("/admin/reset", dependencies=[Depends(require_admin)])
     def reset(seed_data: bool = True):
         store.reset()
         app.state.cursors.clear()
@@ -344,6 +439,20 @@ def create_app(
             from .seed import seed
             seed(store)
         return {"counts": store.counts()}
+
+    @app.post("/admin/limits", dependencies=[Depends(require_admin)])
+    async def set_limits(request: Request):
+        body = await request.json()
+        if "used" in body:
+            app.state.api_calls = int(body["used"])
+        if "limit" in body:
+            app.state.daily_limit = int(body["limit"])
+        return {"used": app.state.api_calls, "limit": app.state.daily_limit}
+
+    @app.post("/admin/merge", dependencies=[Depends(require_admin)])
+    async def merge(request: Request):
+        body = await request.json()
+        return store.merge(obj_or_404(body["object"]), body["master_id"], body["loser_id"])
 
     @app.get("/health")
     def health():
@@ -537,6 +646,16 @@ def create_app(
         except ApiError:
             pass
         return RedirectResponse(f"/lightning/o/{obj}/list", status_code=303)
+
+    @app.post("/lightning/r/{obj}/{record_id}/merge")
+    async def merge_form(request: Request, obj: str, record_id: str):
+        obj = obj_or_404(obj)
+        form = await request.form()
+        try:
+            store.merge(obj, record_id, str(form.get("loser_id", "")).strip())
+        except ApiError:
+            pass
+        return RedirectResponse(f"/lightning/r/{obj}/{record_id}/view?saved=1", status_code=303)
 
     @app.post("/lightning/r/Lead/{record_id}/convert")
     async def convert_lead(request: Request, record_id: str):

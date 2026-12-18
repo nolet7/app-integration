@@ -43,6 +43,18 @@
 </div>
 {% endif %}
 
+{% if obj in ('Lead', 'Account') %}
+<div class="card">
+  <div class="hd"><h2>Merge a duplicate into this record</h2><span class="muted small">The duplicate is deleted and points here (MasterRecordId), as in Salesforce</span></div>
+  <div class="bd">
+    <form method="post" action="/lightning/r/{{ obj }}/{{ rec.Id }}/merge" class="record" style="display:flex;gap:12px;align-items:end">
+      <div style="flex:1"><label>Duplicate record Id</label><input name="loser_id" placeholder="{{ objects[obj].prefix }}..."></div>
+      <button class="btn">Merge</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+
 <div class="card">
   <div class="hd"><h2>Details</h2></div>
   <div class="bd fields">

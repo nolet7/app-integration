@@ -199,3 +199,15 @@ def source_lookup_from(*sources) -> Callable[[str], Optional[dict]]:
                         best = raw
         return best
     return lookup
+
+
+def source_lookup_from_ledger(store, fallback: Optional[Callable[[str], Optional[dict]]] = None
+                              ) -> Callable[[str], Optional[dict]]:
+    """The ledger records the source timestamp of every row the engine processed: no need to re-read exports."""
+    def lookup(external_id: str) -> Optional[dict]:
+        ledger = store.get_ledger("lead", external_id)
+        meta = (ledger or {}).get("source_meta") or {}
+        if meta.get("updated_at"):
+            return meta
+        return fallback(external_id) if fallback else None
+    return lookup

@@ -11,7 +11,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .schema import OBJECTS, PREFIX_TO_OBJECT, STAGE_PROBABILITY, SYSTEM_FIELDS
+from .schema import DUPLICATE_RULES, OBJECTS, PREFIX_TO_OBJECT, STAGE_PROBABILITY, SYSTEM_FIELDS, VALIDATION_RULES
 
 DEFAULT_USER_ID = "005000000000001AAA"  # the integration / admin user
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -47,10 +47,14 @@ class ApiError(Exception):
         self.message = message
         self.fields = fields or []
 
+    extra: dict | None = None
+
     def body(self) -> list[dict]:
         item: dict[str, Any] = {"message": self.message, "errorCode": self.error_code}
         if self.fields:
             item["fields"] = self.fields
+        if self.extra:
+            item.update(self.extra)
         return [item]
 
 
@@ -64,7 +68,7 @@ def object_for_id(record_id: str) -> str | None:
 
 
 class Store:
-    def __init__(self, path: str | Path, clock: Callable[[], datetime] | None = None):
+    def __init__(self, path: str | Path, clock: Callable[[], datetime] | None = None, org_rules: bool = True):
         self.path = str(path)
         if self.path != ":memory:":
             Path(self.path).parent.mkdir(parents=True, exist_ok=True)
@@ -72,6 +76,7 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.lock = threading.RLock()
         self.clock = clock
+        self.org_rules = org_rules  # validation and duplicate rules, as in a real org
         self._init()
 
     # ------------------------------------------------------------------ schema
@@ -234,14 +239,34 @@ class Store:
                                    f"duplicate value found: {name} duplicates value on record with id: "
                                    f"{existing['Id']}", [name])
 
+    def _check_rules(self, obj: str, rec: dict, *, inserting: bool, allow_duplicates: bool,
+                     exclude_id: str | None = None) -> None:
+        if not self.org_rules:
+            return
+        for name, invalid, message, fields in VALIDATION_RULES.get(obj, []):
+            if invalid(rec):
+                raise ApiError(400, "FIELD_CUSTOM_VALIDATION_EXCEPTION", message, fields)
+        field = DUPLICATE_RULES.get(obj)
+        if inserting and field and rec.get(field) and not allow_duplicates:
+            value = str(rec[field]).lower()
+            dupes = [r["Id"] for r in self.all(obj) if (r.get(field) or "").lower() == value and r["Id"] != exclude_id]
+            if dupes:
+                err = ApiError(400, "DUPLICATES_DETECTED", "Use one of these records?", [field])
+                err.extra = {"duplicateResult": {"duplicateRule": f"Standard_{obj}_Duplicate_Rule",
+                                                 "matchResults": [{"entityType": obj, "matchRecords": [
+                                                     {"record": {"Id": i}} for i in dupes]}]}}
+                raise err
+
     def _apply_derived(self, obj: str, rec: dict, changed: dict) -> None:
         if obj == "Opportunity" and "StageName" in changed and "Probability" not in changed:
             rec["Probability"] = float(STAGE_PROBABILITY.get(rec["StageName"], 0))
 
-    def insert(self, obj: str, payload: dict, *, allow_readonly: bool = False) -> dict:
+    def insert(self, obj: str, payload: dict, *, allow_readonly: bool = False,
+               allow_duplicates: bool = False) -> dict:
         with self.lock:
             clean = self.validate(obj, payload, creating=True, allow_readonly=allow_readonly)
             self._check_unique(obj, clean)
+            self._check_rules(obj, clean, inserting=True, allow_duplicates=allow_duplicates)
             now = self.now()
             rec: dict[str, Any] = {name: None for name in OBJECTS[obj]["fields"]}
             rec.update(clean)
@@ -268,6 +293,7 @@ class Store:
             self._check_unique(obj, clean, exclude_id=record_id)
             if all(rec.get(k) == v for k, v in clean.items()):
                 return rec  # no-op update does not bump SystemModstamp
+            self._check_rules(obj, {**rec, **clean}, inserting=False, allow_duplicates=True)
             rec.update(clean)
             self._apply_derived(obj, rec, clean)
             now = self.now()
@@ -292,6 +318,24 @@ class Store:
                 (json.dumps(rec), now, record_id),
             )
             self.conn.commit()
+
+    def merge(self, obj: str, master_id: str, loser_id: str) -> dict:
+        """Salesforce-style merge: the loser is deleted and points at the master via MasterRecordId."""
+        with self.lock:
+            master, loser = self.get(obj, master_id), self.get(obj, loser_id)
+            if master is None or loser is None or master_id == loser_id:
+                raise ApiError(400, "INVALID_ID_FIELD", "merge needs two different live records")
+            fill = {k: v for k, v in loser.items() if k in OBJECTS[obj]["fields"] and not master.get(k) and v
+                    and not OBJECTS[obj]["fields"][k].get("readonly") and not OBJECTS[obj]["fields"][k].get("unique")}
+            if fill:
+                self.update(obj, master_id, fill)
+            now = self.now()
+            loser.update({"IsDeleted": True, "MasterRecordId": master_id, "SystemModstamp": now,
+                          "LastModifiedDate": now})
+            self.conn.execute("UPDATE records SET data = ?, modstamp = ?, is_deleted = 1 WHERE id = ?",
+                              (json.dumps(loser), now, loser_id))
+            self.conn.commit()
+            return self.get(obj, master_id)
 
     def counts(self) -> dict[str, int]:
         with self.lock:

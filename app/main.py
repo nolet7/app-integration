@@ -18,12 +18,13 @@ from typing import Optional
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from app.ai.agent import ConflictTriageAgent, source_lookup_from
+from app.ai.agent import ConflictTriageAgent, source_lookup_from, source_lookup_from_ledger
+from app.connectors.exports import build_marketing_source
 from app.ai.extraction import DOC_KIND_SOURCE
 from app.ai.intake import CompositeSource, IntakeService, IntakeSource
 from app.ai.llm import get_provider
@@ -34,7 +35,7 @@ from app.connectors.salesforce import SalesforceAdapter
 from app.models.canonical import Entity
 from app.observability import configure_logging, correlation_id, new_correlation_id
 from app.storage.db import SyncStore
-from app.sync.engine import SyncEngine
+from app.sync.engine import RunInProgress, SyncEngine
 from app.sync.metrics import compute_metrics, run_metrics
 
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
@@ -43,7 +44,8 @@ EXPORT_NAME = re.compile(r"^[A-Za-z0-9_.-]+\.json$")
 
 class RunRequest(BaseModel):
     direction: str = "both"
-    source_file: Optional[str] = None  # a file name inside the marketing export folder
+    source_file: Optional[str] = None  # a file name inside the marketing export folder (file mode only)
+    wait: bool = False                 # False: start in the background and return 202 with the run id
 
 
 class ResolveRequest(BaseModel):
@@ -76,16 +78,18 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
     kwargs = {"sleep": sleep} if sleep else {}
     crm = SalesforceAdapter(settings, client=http_client, **kwargs)
     export_dir = Path(settings.marketing_source_path).parent
-    run_lock = threading.Lock()
     app.state.settings, app.state.store, app.state.crm = settings, store, crm
 
     def engine_for(source_file: Optional[str] = None) -> SyncEngine:
-        path = Path(settings.marketing_source_path)
         if source_file:
             if not EXPORT_NAME.match(source_file) or not (export_dir / source_file).is_file():
                 raise HTTPException(400, f"unknown export file: {source_file}")
-            path = export_dir / source_file
-        return SyncEngine(store, crm, source_for(path))
+            marketing = MarketingFileSource(export_dir / source_file)
+        else:
+            marketing = build_marketing_source(settings.marketing_source, settings.marketing_source_path, store)
+        source = CompositeSource(marketing, IntakeSource(store)) if settings.intake_enabled else marketing
+        return SyncEngine(store, crm, source, lock_ttl=settings.run_lock_ttl_seconds,
+                          require_consent=settings.require_marketing_consent)
 
     def source_for(path: Path):
         marketing = MarketingFileSource(path)
@@ -98,18 +102,27 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
 
     def agent() -> ConflictTriageAgent:
         exports = [MarketingFileSource(p) for p in sorted(export_dir.glob("*.json"))] if export_dir.is_dir() else []
-        return ConflictTriageAgent(store, crm, source_lookup_from(*exports, IntakeSource(store)), provider)
+        fallback = source_lookup_from(*exports, IntakeSource(store))
+        return ConflictTriageAgent(store, crm, source_lookup_from_ledger(store, fallback), provider)
 
-    def run_sync(direction: str, source_file: Optional[str], trigger: str) -> dict:
+    def run_sync(direction: str, source_file: Optional[str], trigger: str, wait: bool = True) -> dict:
         if direction not in ("inbound", "outbound", "both"):
             raise HTTPException(400, "direction must be inbound, outbound or both")
         engine = engine_for(source_file)
-        if not run_lock.acquire(blocking=False):
-            raise HTTPException(409, "a sync run is already in progress")
         try:
-            return engine.run(direction, trigger=trigger)
-        finally:
-            run_lock.release()
+            run_id = engine.prepare(direction, trigger)  # cluster-wide lease: one run at a time
+        except RunInProgress as exc:
+            raise HTTPException(409, str(exc))
+        if wait:
+            return engine.execute(run_id)
+
+        def background():
+            try:
+                engine.execute(run_id)
+            except Exception:
+                pass  # already recorded as a failed run with a "crash" exception
+        threading.Thread(target=background, name=f"sync-run-{run_id}", daemon=True).start()
+        return store.get_run(run_id)
 
     # ---------------------------------------------------------------- auth
     def require_api_key(request: Request) -> None:
@@ -164,7 +177,10 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
 
     @app.post("/api/sync/run", dependencies=api)
     def api_run(body: RunRequest = RunRequest()):
-        run = run_sync(body.direction, body.source_file, "api")
+        run = run_sync(body.direction, body.source_file, "api", wait=body.wait)
+        if not body.wait:
+            return JSONResponse(status_code=202, content={
+                "run": run, "status_url": f"/api/sync/runs/{run['id']}"})
         return {"run": run, "metrics": run_metrics(run)}
 
     @app.post("/api/sync/reconcile", dependencies=api)
@@ -305,8 +321,9 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
     async def ui_sync(request: Request, _user: str = Depends(require_operator)):
         form = await request.form()
         try:
-            run = run_sync(str(form.get("direction", "both")), form.get("source_file") or None, "operator")
-            flash = f"Run #{run['id']} finished: {run['status']}"
+            run = run_sync(str(form.get("direction", "both")), form.get("source_file") or None, "operator",
+                           wait=False)
+            flash = f"Run #{run['id']} started. Refresh to follow it."
         except HTTPException as exc:
             flash = f"Run not started: {exc.detail}"
         return RedirectResponse(f"/?flash={quote(flash)}", status_code=303)

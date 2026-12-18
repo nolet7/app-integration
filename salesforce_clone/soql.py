@@ -192,6 +192,8 @@ def _cmp_value(v: Any) -> Any:
 def _match(rec: dict, c: Condition) -> bool:
     left = rec.get(c.field)
     if c.op == "IN":
+        if isinstance(left, str):
+            return left.lower() in {v.lower() if isinstance(v, str) else v for v in c.value}
         return left in c.value
     if c.op == "LIKE":
         pattern = "^" + re.escape(str(c.value)).replace("%", ".*").replace("_", ".") + "$"
@@ -201,6 +203,8 @@ def _match(rec: dict, c: Condition) -> bool:
         if left is None:
             return False
         left = _cmp_value(left)
+    if isinstance(left, str) and isinstance(right, str):  # text comparisons are case-insensitive in SOQL
+        left, right = left.lower(), right.lower()
     if c.op == "=":
         return left == right
     if c.op == "!=":

@@ -19,7 +19,8 @@ import httpx
 
 from app.auth.oauth import TokenManager
 from app.config import Settings
-from app.connectors.base import (ConnectorError, CRMAdapter, HealthStatus, RequestStats,
+from app.connectors.base import (ApiBudgetReached, ApiLimitExhausted, BatchResult, CircuitOpen,
+                                 ConnectorError, CRMAdapter, HealthStatus, RequestStats, RetryBudgetExhausted,
                                  UpsertResult)
 from app.models.canonical import Entity
 from app.observability import correlation_id, get_logger, log
@@ -49,6 +50,13 @@ class SalesforceAdapter(CRMAdapter):
             from app.auth.gcp import MetadataTokenSource
             self.gcp_tokens = MetadataTokenSource()
         self._fields: dict[str, list[str]] = {}
+        self.api_usage: tuple[int, int] | None = None  # from Sforce-Limit-Info
+        self.begin_run()
+
+    def begin_run(self) -> None:
+        self.retries_left = self.settings.retry_budget_per_run
+        self.consecutive_failures = 0
+        self.api_usage = None  # refreshed from the first response; the daily allocation may have reset
 
     # ------------------------------------------------------------- transport
     def _base(self) -> str:
@@ -75,7 +83,37 @@ class SalesforceAdapter(CRMAdapter):
             pass
         return "", resp.text[:200]
 
+    def _track_usage(self, resp: httpx.Response) -> None:
+        info = resp.headers.get("Sforce-Limit-Info", "")
+        if info.startswith("api-usage="):
+            used, _, limit = info[len("api-usage="):].partition("/")
+            if used.isdigit() and limit.isdigit():
+                self.api_usage = (int(used), int(limit))
+
+    def _check_budget(self) -> None:
+        if self.api_usage and self.api_usage[1]:
+            used, limit = self.api_usage
+            if used / limit >= self.settings.api_budget_fraction:
+                raise ApiBudgetReached(
+                    f"API budget reached: {used}/{limit} daily calls used (stop at {self.settings.api_budget_fraction:.0%})",
+                    error_code="API_BUDGET_REACHED")
+
     def request(self, method: str, path: str, *, allow_404: bool = False, **kwargs) -> httpx.Response:
+        try:
+            resp = self._request(method, path, allow_404=allow_404, **kwargs)
+        except ConnectorError as exc:
+            if not isinstance(exc, (ApiLimitExhausted, ApiBudgetReached, RetryBudgetExhausted, CircuitOpen)) \
+                    and (exc.retryable or exc.status is None):
+                self.consecutive_failures += 1
+                if self.consecutive_failures >= self.settings.circuit_breaker_threshold:
+                    raise CircuitOpen(f"circuit open after {self.consecutive_failures} consecutive failures: {exc}",
+                                      status=exc.status, error_code="CIRCUIT_OPEN") from exc
+            raise
+        self.consecutive_failures = 0
+        return resp
+
+    def _request(self, method: str, path: str, *, allow_404: bool = False, **kwargs) -> httpx.Response:
+        self._check_budget()
         url = path if path.startswith("http") else self._base() + path
         extra_headers = kwargs.pop("headers", {}) or {}
         attempt = 0
@@ -96,6 +134,7 @@ class SalesforceAdapter(CRMAdapter):
                 continue
 
             status = resp.status_code
+            self._track_usage(resp)
             self.stats.by_status[status] = self.stats.by_status.get(status, 0) + 1
             if status < 400 or (status == 404 and allow_404):
                 return resp
@@ -109,6 +148,10 @@ class SalesforceAdapter(CRMAdapter):
                 log(logger, 20, "session expired, re-authenticating", path=path)
                 continue
 
+            if status == 403 and code == "REQUEST_LIMIT_EXCEEDED" and "TotalRequests" in message:
+                # The daily allocation is gone: retrying only burns more of tomorrow's. Stop the run.
+                raise ApiLimitExhausted(f"{method} {path}: daily API limit exhausted", status=status,
+                                        error_code="API_LIMIT_EXHAUSTED")
             throttled = status == 429 or (status == 403 and code == "REQUEST_LIMIT_EXCEEDED")
             retryable = throttled or status in RETRYABLE_STATUS
             if throttled:
@@ -128,6 +171,10 @@ class SalesforceAdapter(CRMAdapter):
         return {"X-Serverless-Authorization": f"Bearer {self.gcp_tokens.id_token(self.settings.crm_id_token_audience)}"}
 
     def _wait(self, attempt: int, retry_after: str | None, method: str, path: str, reason: str) -> None:
+        if self.retries_left <= 0:
+            raise RetryBudgetExhausted(f"retry budget for this run is used up (last: {reason})",
+                                       error_code="RETRY_BUDGET_EXHAUSTED")
+        self.retries_left -= 1
         delay = self.backoff_delay(attempt, retry_after)
         self.stats.retries += 1
         log(logger, 30, "retrying request", method=method, path=path.split("?")[0], attempt=attempt,
@@ -165,6 +212,74 @@ class SalesforceAdapter(CRMAdapter):
                 return
             body = self.request("GET", next_url, headers=headers).json()
 
+    def _query_all(self, soql: str) -> Iterator[dict]:
+        """queryAll: includes deleted and merged records, so deletions reach the canonical store."""
+        headers = {"Sforce-Query-Options": f"batchSize={self.settings.query_batch_size}"}
+        body = self.request("GET", f"{self.api}/queryAll", params={"q": soql}, headers=headers).json()
+        while True:
+            yield from body.get("records", [])
+            next_url = body.get("nextRecordsUrl")
+            if body.get("done", True) or not next_url:
+                return
+            body = self.request("GET", next_url, headers=headers).json()
+
+    @staticmethod
+    def _quote(v: str) -> str:
+        return "'" + str(v).replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+    def get_many_by_external_id(self, entity: Entity, external_ids: list[str]) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        fields = ", ".join(self.describe_fields(entity))
+        for i in range(0, len(external_ids), 100):
+            chunk = external_ids[i:i + 100]
+            soql = (f"SELECT {fields} FROM {SOBJECT[entity]} WHERE {EXTERNAL_ID_FIELD} IN "
+                    f"({', '.join(self._quote(x) for x in chunk)})")
+            for r in self._query(soql):
+                out[r[EXTERNAL_ID_FIELD]] = r
+        return out
+
+    def find_by_email(self, entity: Entity, emails: list[str]) -> dict[str, list[dict]]:
+        out: dict[str, list[dict]] = {}
+        for i in range(0, len(emails), 100):
+            chunk = emails[i:i + 100]
+            soql = (f"SELECT Id, Email, {EXTERNAL_ID_FIELD}, SystemModstamp FROM {SOBJECT[entity]} "
+                    f"WHERE Email IN ({', '.join(self._quote(e) for e in chunk)})")
+            for r in self._query(soql):
+                out.setdefault((r.get("Email") or "").lower(), []).append(r)
+        return out
+
+    def upsert_many(self, entity: Entity, rows: list[tuple[str, dict]], allow_duplicates: bool = False
+                    ) -> list[BatchResult]:
+        """sObject Collections upsert, 200 records per call. Per-record results; a failed call fails its chunk."""
+        results: list[BatchResult] = []
+        headers = {"Sforce-Duplicate-Rule-Header": "allowSave=true"} if allow_duplicates else {}
+        for i in range(0, len(rows), 200):
+            chunk = rows[i:i + 200]
+            body = {"allOrNone": False, "records": [
+                {"attributes": {"type": SOBJECT[entity]}, EXTERNAL_ID_FIELD: ext, **payload} for ext, payload in chunk]}
+            try:
+                resp = self.request("PATCH", f"{self.api}/composite/sobjects/{SOBJECT[entity]}/{EXTERNAL_ID_FIELD}",
+                                    json=body, headers=headers)
+            except ConnectorError as exc:
+                if isinstance(exc, (ApiLimitExhausted, ApiBudgetReached, RetryBudgetExhausted, CircuitOpen)):
+                    raise
+                results += [BatchResult(ext, False, error_code=exc.error_code or "REQUEST_FAILED", message=str(exc))
+                            for ext, _ in chunk]
+                continue
+            for (ext, _), r in zip(chunk, resp.json()):
+                if r.get("success"):
+                    results.append(BatchResult(ext, True, r.get("id", ""), bool(r.get("created"))))
+                else:
+                    err = (r.get("errors") or [{}])[0]
+                    dup_ids = [m["record"]["Id"] for mr in err.get("duplicateResult", {}).get("matchResults", [])
+                               for m in mr.get("matchRecords", [])]
+                    results.append(BatchResult(ext, False, error_code=err.get("statusCode", "ERROR"),
+                                               message=err.get("message", ""), duplicate_ids=dup_ids))
+        return results
+
+    def update_by_id(self, entity: Entity, crm_id: str, payload: dict) -> None:
+        self.request("PATCH", f"{self.api}/sobjects/{SOBJECT[entity]}/{crm_id}", json=payload)
+
     def fetch_changes(self, entity: Entity, since: Optional[str]) -> Iterator[dict]:
         obj = SOBJECT[entity]
         soql = f"SELECT {', '.join(self.describe_fields(entity))} FROM {obj}"
@@ -173,7 +288,7 @@ class SalesforceAdapter(CRMAdapter):
             # strict > would skip records saved in the same second as the checkpoint.
             soql += f" WHERE SystemModstamp >= {since}"
         soql += " ORDER BY SystemModstamp ASC"
-        yield from self._query(soql)
+        yield from self._query_all(soql)
 
     def list_ids(self, entity: Entity) -> dict[str, str]:
         return {r["Id"]: r["SystemModstamp"]

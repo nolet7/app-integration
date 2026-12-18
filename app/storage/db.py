@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -167,11 +168,42 @@ def utcnow() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# Versioned migrations. Version 1 is the original schema (SCHEMA above). Each later entry is a list of
+# statements written once with SQLite types and translated for PostgreSQL (see PG_TYPES).
+MIGRATIONS: list[tuple[int, str, list[str]]] = [
+    (2, "production hardening", [
+        "ALTER TABLE canonical_records ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE canonical_records ADD COLUMN merged_into TEXT",
+        "ALTER TABLE outbound_ledger ADD COLUMN source_meta TEXT",
+        """CREATE TABLE IF NOT EXISTS locks (
+            name TEXT PRIMARY KEY, holder TEXT NOT NULL, expires_at REAL NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS processed_exports (
+            name TEXT PRIMARY KEY, generation TEXT, rows INTEGER NOT NULL, processed_at TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS llm_usage (
+            day TEXT NOT NULL, feature TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0,
+            input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (day, feature))""",
+        """CREATE TABLE IF NOT EXISTS embeddings (
+            doc_id TEXT NOT NULL, model TEXT NOT NULL, content_hash TEXT NOT NULL, vector TEXT NOT NULL,
+            PRIMARY KEY (doc_id, model))""",
+        """CREATE TABLE IF NOT EXISTS erasure_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, subject_hash TEXT NOT NULL, requested_by TEXT NOT NULL,
+            requested_at TEXT NOT NULL, details TEXT NOT NULL)""",
+        "CREATE INDEX IF NOT EXISTS ix_canonical_external ON canonical_records (entity, external_id)",
+        "CREATE INDEX IF NOT EXISTS ix_conflicts_status ON conflicts (status)",
+        "CREATE INDEX IF NOT EXISTS ix_intake_status ON intake_documents (status)",
+        "CREATE INDEX IF NOT EXISTS ix_rag_asked ON rag_queries (asked_at)",
+    ]),
+]
+LATEST_VERSION = max(v for v, _, _ in MIGRATIONS)
+
+
 class SyncStore:
-    def __init__(self, target: str | Path):
+    def __init__(self, target: str | Path, pool_size: int = 5):
         self.target = str(target)
         self.pg = is_postgres(self.target)
-        self.lock = threading.RLock()
+        self.lock = threading.RLock()  # SQLite only: one connection shared across threads
+        self.pool_size = pool_size
         if not self.pg and self.target != ":memory:":
             Path(self.target).parent.mkdir(parents=True, exist_ok=True)
         self._connect()
@@ -183,65 +215,123 @@ class SyncStore:
 
     def _connect(self) -> None:
         if self.pg:
-            import psycopg
             from psycopg.rows import dict_row
-            self.conn = psycopg.connect(self.target, autocommit=True, row_factory=dict_row)
+            from psycopg_pool import ConnectionPool
+            # A pool (not one shared connection): concurrent API requests and the sync run do not serialise,
+            # and broken connections are replaced automatically (check=ConnectionPool.check_connection).
+            self.pool = ConnectionPool(self.target, min_size=1, max_size=self.pool_size, open=True,
+                                       kwargs={"autocommit": True, "row_factory": dict_row},
+                                       check=ConnectionPool.check_connection)
         else:
             self.conn = sqlite3.connect(self.target, check_same_thread=False)
             self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA journal_mode=WAL") if self.target != ":memory:" else None
+
+    def close(self) -> None:
+        if self.pg:
+            self.pool.close()
+        else:
+            self.conn.close()
 
     def _sql(self, sql: str) -> str:
         return sql.replace("?", "%s") if self.pg else sql
 
-    def _run(self, sql: str, args: tuple):
-        """Execute with one reconnect attempt (Cloud SQL connections can be recycled)."""
-        try:
-            return self.conn.execute(self._sql(sql), args)
-        except Exception:
-            if not self.pg or not getattr(self.conn, "closed", False):
-                raise
-            self._connect()
-            return self.conn.execute(self._sql(sql), args)
+    def _query(self, sql: str, args: tuple = (), fetch: Optional[str] = None):
+        if self.pg:
+            with self.pool.connection() as conn:
+                cur = conn.execute(self._sql(sql), args)
+                if fetch == "all":
+                    return [dict(r) for r in cur.fetchall()]
+                if fetch == "one":
+                    row = cur.fetchone()
+                    return dict(row) if row else None
+                return cur.rowcount
+        with self.lock:
+            cur = self.conn.execute(sql, args)
+            if fetch == "all":
+                out = [dict(r) for r in cur.fetchall()]
+            elif fetch == "one":
+                row = cur.fetchone()
+                out = dict(row) if row else None
+            else:
+                out = cur.rowcount
+            self.conn.commit()
+            return out
+
+    # ------------------------------------------------------------ migrations
+    def _ddl(self, stmt: str) -> str:
+        if self.pg:
+            for a, b in PG_TYPES:
+                stmt = stmt.replace(a, b)
+        return stmt
+
+    def _table_exists(self, name: str) -> bool:
+        if self.pg:
+            return self._query("SELECT to_regclass(?) AS t", (name,), "one")["t"] is not None
+        return self._query("SELECT name FROM sqlite_master WHERE type='table' AND name = ?", (name,), "one") is not None
+
+    def schema_version(self) -> int:
+        if not self._table_exists("schema_migrations"):
+            return 0
+        row = self._query("SELECT MAX(version) AS v FROM schema_migrations", (), "one")
+        return row["v"] or 0
 
     def init_schema(self) -> None:
-        with self.lock:
-            if self.pg:
-                ddl = SCHEMA
-                for a, b in PG_TYPES:
-                    ddl = ddl.replace(a, b)
-                for stmt in filter(str.strip, ddl.split(";")):
-                    self.conn.execute(stmt)
-            else:
-                self.conn.executescript(SCHEMA)
-                self.conn.commit()
+        """Apply pending migrations. Databases created before migrations existed are adopted as version 1."""
+        self._query("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, "
+                    "name TEXT NOT NULL, applied_at TEXT NOT NULL)")
+        if self.schema_version() == 0:
+            for stmt in filter(str.strip, SCHEMA.split(";")):
+                self._query(self._ddl(stmt))
+            self._query("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                        (1, "baseline", utcnow()))
+        current = self.schema_version()
+        for version, name, statements in MIGRATIONS:
+            if version <= current:
+                continue
+            for stmt in statements:
+                self._query(self._ddl(stmt))
+            self._query("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                        (version, name, utcnow()))
 
     def ping(self) -> bool:
-        with self.lock:
-            row = self._run("SELECT 1 AS ok", ()).fetchone()
-        return (row["ok"] if self.pg else row[0]) == 1
+        row = self._query("SELECT 1 AS ok", (), "one")
+        return row["ok"] == 1
 
     def _all(self, sql: str, args: tuple = ()) -> list[dict]:
-        with self.lock:
-            return [dict(r) for r in self._run(sql, args).fetchall()]
+        return self._query(sql, args, "all")
 
     def _one(self, sql: str, args: tuple = ()) -> Optional[dict]:
-        with self.lock:
-            row = self._run(sql, args).fetchone()
-        return dict(row) if row else None
+        return self._query(sql, args, "one")
 
-    def _exec(self, sql: str, args: tuple = ()) -> None:
-        with self.lock:
-            self._run(sql, args)
-            if not self.pg:
-                self.conn.commit()
+    def _exec(self, sql: str, args: tuple = ()) -> int:
+        return self._query(sql, args)
 
     def _insert(self, sql: str, args: tuple = ()) -> int:
         """INSERT ... and return the new row id (RETURNING works in SQLite 3.35+ and PostgreSQL)."""
-        with self.lock:
-            row = self._run(sql + " RETURNING id", args).fetchone()
-            if not self.pg:
-                self.conn.commit()
-        return row["id"] if self.pg else row[0]
+        return self._query(sql + " RETURNING id", args, "one")["id"]
+
+    # ------------------------------------------------------------ lease lock
+    def acquire_lock(self, name: str, holder: str, ttl_seconds: float) -> bool:
+        """Cluster-wide mutual exclusion via a lease row; an expired lease can be taken over."""
+        now = time.time()
+        self._exec("""INSERT INTO locks (name, holder, expires_at) VALUES (?, ?, ?)
+                      ON CONFLICT(name) DO UPDATE SET holder = excluded.holder, expires_at = excluded.expires_at
+                      WHERE locks.expires_at < ? OR locks.holder = excluded.holder""",
+                   (name, holder, now + ttl_seconds, now))
+        row = self._one("SELECT holder FROM locks WHERE name = ?", (name,))
+        return bool(row and row["holder"] == holder)
+
+    def renew_lock(self, name: str, holder: str, ttl_seconds: float) -> bool:
+        return self._exec("UPDATE locks SET expires_at = ? WHERE name = ? AND holder = ?",
+                          (time.time() + ttl_seconds, name, holder)) > 0
+
+    def release_lock(self, name: str, holder: str) -> None:
+        self._exec("DELETE FROM locks WHERE name = ? AND holder = ?", (name, holder))
+
+    def lock_holder(self, name: str) -> Optional[str]:
+        row = self._one("SELECT holder, expires_at FROM locks WHERE name = ?", (name,))
+        return row["holder"] if row and row["expires_at"] >= time.time() else None
 
     # -------------------------------------------------------- canonical data
     def get_canonical(self, entity: str, crm_id: str) -> Optional[dict]:
@@ -254,26 +344,35 @@ class SyncStore:
                VALUES (?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(entity, crm_id) DO UPDATE SET external_id = excluded.external_id,
                  data = excluded.data, payload_hash = excluded.payload_hash,
-                 crm_modstamp = excluded.crm_modstamp, synced_at = excluded.synced_at""",
+                 crm_modstamp = excluded.crm_modstamp, synced_at = excluded.synced_at,
+                 is_deleted = 0, merged_into = NULL""",
             (entity, crm_id, external_id, json.dumps(data, default=str), payload_hash, crm_modstamp, utcnow()))
+
+    def mark_canonical_deleted(self, entity: str, crm_id: str, modstamp: Optional[str],
+                               merged_into: Optional[str] = None) -> bool:
+        """Tombstone (kept for audit and for the warehouse to propagate the delete). True if it was live."""
+        return self._exec("UPDATE canonical_records SET is_deleted = 1, merged_into = ?, crm_modstamp = ?, synced_at = ? "
+                          "WHERE entity = ? AND crm_id = ? AND is_deleted = 0",
+                          (merged_into, modstamp, utcnow(), entity, crm_id)) > 0
 
     def canonical_index(self, entity: str) -> dict[str, str]:
         return {r["crm_id"]: r["crm_modstamp"] for r in
-                self._all("SELECT crm_id, crm_modstamp FROM canonical_records WHERE entity = ?", (entity,))}
+                self._all("SELECT crm_id, crm_modstamp FROM canonical_records WHERE entity = ? AND is_deleted = 0",
+                          (entity,))}
 
     def delete_canonical(self, entity: str, crm_id: str) -> None:
         self._exec("DELETE FROM canonical_records WHERE entity = ? AND crm_id = ?", (entity, crm_id))
 
     def list_canonical(self, entity: str, limit: int = 100) -> list[dict]:
-        rows = self._all("SELECT * FROM canonical_records WHERE entity = ? ORDER BY synced_at DESC LIMIT ?",
-                         (entity, limit))
+        rows = self._all("SELECT * FROM canonical_records WHERE entity = ? AND is_deleted = 0 "
+                         "ORDER BY synced_at DESC LIMIT ?", (entity, limit))
         for r in rows:
             r["data"] = json.loads(r["data"])
         return rows
 
     def count_canonical(self) -> dict[str, int]:
         return {r["entity"]: r["n"] for r in
-                self._all("SELECT entity, COUNT(*) AS n FROM canonical_records GROUP BY entity")}
+                self._all("SELECT entity, COUNT(*) AS n FROM canonical_records WHERE is_deleted = 0 GROUP BY entity")}
 
     # ----------------------------------------------------------- checkpoints
     def get_checkpoint(self, entity: str) -> Optional[str]:
@@ -293,17 +392,36 @@ class SyncStore:
         row = self._one("SELECT * FROM outbound_ledger WHERE entity = ? AND external_id = ?", (entity, external_id))
         if row:
             row["field_state"] = json.loads(row["field_state"])
+            row["source_meta"] = json.loads(row["source_meta"]) if row.get("source_meta") else {}
         return row
 
     def put_ledger(self, entity: str, external_id: str, crm_id: Optional[str], source_hash: str,
-                   field_state: dict, idempotency_key: str) -> None:
+                   field_state: dict, idempotency_key: str, source_meta: Optional[dict] = None) -> None:
         self._exec(
-            """INSERT INTO outbound_ledger (entity, external_id, crm_id, source_hash, field_state, idempotency_key, pushed_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)
+            """INSERT INTO outbound_ledger (entity, external_id, crm_id, source_hash, field_state, idempotency_key,
+                 pushed_at, source_meta) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(entity, external_id) DO UPDATE SET crm_id = COALESCE(excluded.crm_id, outbound_ledger.crm_id),
                  source_hash = excluded.source_hash, field_state = excluded.field_state,
-                 idempotency_key = excluded.idempotency_key, pushed_at = excluded.pushed_at""",
-            (entity, external_id, crm_id, source_hash, json.dumps(field_state), idempotency_key, utcnow()))
+                 idempotency_key = excluded.idempotency_key, pushed_at = excluded.pushed_at,
+                 source_meta = COALESCE(excluded.source_meta, outbound_ledger.source_meta)""",
+            (entity, external_id, crm_id, source_hash, json.dumps(field_state), idempotency_key, utcnow(),
+             json.dumps(source_meta) if source_meta else None))
+
+    def get_ledgers(self, entity: str, external_ids: list[str]) -> dict[str, dict]:
+        out: dict[str, dict] = {}
+        for i in range(0, len(external_ids), 500):
+            chunk = external_ids[i:i + 500]
+            marks = ", ".join("?" for _ in chunk)
+            for row in self._all(f"SELECT * FROM outbound_ledger WHERE entity = ? AND external_id IN ({marks})",
+                                 (entity, *chunk)):
+                row["field_state"] = json.loads(row["field_state"])
+                row["source_meta"] = json.loads(row["source_meta"]) if row.get("source_meta") else {}
+                out[row["external_id"]] = row
+        return out
+
+    def set_ledger_crm_id(self, entity: str, external_id: str, crm_id: str) -> None:
+        self._exec("UPDATE outbound_ledger SET crm_id = ? WHERE entity = ? AND external_id = ?",
+                   (crm_id, entity, external_id))
 
     # ------------------------------------------------------------------ runs
     def start_run(self, correlation_id: str, direction: str, trigger: str) -> int:
@@ -442,7 +560,7 @@ class SyncStore:
         return rows
 
     def all_canonical(self, entity: str) -> list[dict]:
-        rows = self._all("SELECT * FROM canonical_records WHERE entity = ?", (entity,))
+        rows = self._all("SELECT * FROM canonical_records WHERE entity = ? AND is_deleted = 0", (entity,))
         for r in rows:
             r["data"] = json.loads(r["data"])
         return rows

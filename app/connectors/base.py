@@ -54,6 +54,37 @@ class ConnectorError(Exception):
         self.retryable = retryable
 
 
+class FatalConnectorError(ConnectorError):
+    """Stop the whole run: continuing would only make things worse."""
+
+
+class ApiLimitExhausted(FatalConnectorError):
+    """The CRM's daily API allocation is used up (Salesforce: TotalRequests Limit exceeded)."""
+
+
+class ApiBudgetReached(FatalConnectorError):
+    """Our own guard rail: stop before consuming the share of the daily allocation reserved for others."""
+
+
+class RetryBudgetExhausted(FatalConnectorError):
+    """Too many retries in one run: the CRM is unhealthy; stop instead of hammering it."""
+
+
+class CircuitOpen(FatalConnectorError):
+    """Several consecutive calls failed after all retries."""
+
+
+@dataclass
+class BatchResult:
+    external_id: str
+    ok: bool
+    crm_id: str = ""
+    created: bool = False
+    error_code: str = ""
+    message: str = ""
+    duplicate_ids: list[str] = field(default_factory=list)
+
+
 class CRMAdapter(ABC):
     """System of record for sales data (Salesforce-style CRM)."""
 
@@ -80,6 +111,22 @@ class CRMAdapter(ABC):
     @abstractmethod
     def list_ids(self, entity: Entity) -> dict[str, str]:
         """Return {crm_id: modstamp} for every live record (used by reconciliation)."""
+
+    def begin_run(self) -> None:
+        """Reset per-run budgets."""
+
+    @abstractmethod
+    def get_many_by_external_id(self, entity: Entity, external_ids: list[str]) -> dict[str, dict]: ...
+
+    @abstractmethod
+    def find_by_email(self, entity: Entity, emails: list[str]) -> dict[str, list[dict]]: ...
+
+    @abstractmethod
+    def upsert_many(self, entity: Entity, rows: list[tuple[str, dict]], allow_duplicates: bool = False
+                    ) -> list[BatchResult]: ...
+
+    @abstractmethod
+    def update_by_id(self, entity: Entity, crm_id: str, payload: dict) -> None: ...
 
 
 class SourceAdapter(ABC):

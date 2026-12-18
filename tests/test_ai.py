@@ -282,7 +282,7 @@ def test_ai_api_endpoints(api):
                  headers=KEY)
     assert r.status_code == 200 and r.json()["status"] == "accepted"
     assert api.post("/api/intake/documents", json={"doc_kind": "fax", "text": "x"}, headers=KEY).status_code == 400
-    api.post("/api/sync/run", json={"direction": "both"}, headers=KEY)
+    api.post("/api/sync/run", json={"direction": "both", "wait": True}, headers=KEY)
     leads = api.get("/api/records/lead?limit=500", headers=KEY).json()
     assert any(r["data"]["last_name"] == "Nwosu" for r in leads)
 

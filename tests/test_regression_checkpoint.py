@@ -31,12 +31,12 @@ def test_record_saved_in_checkpoint_second_is_not_skipped(engine, crm_app, store
 def test_incremental_query_is_inclusive(adapter):
     adapter.describe_fields(Entity.account)
     captured = {}
-    original = adapter._query
+    original = adapter._query_all
 
     def spy(soql):
         captured["soql"] = soql
         return original(soql)
 
-    adapter._query = spy
+    adapter._query_all = spy
     list(adapter.fetch_changes(Entity.account, "2026-12-14T09:00:00.000+0000"))
     assert "SystemModstamp >= 2026-12-14T09:00:00.000+0000" in captured["soql"]

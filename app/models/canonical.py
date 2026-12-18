@@ -61,6 +61,7 @@ class Lead(_Base):
     lifecycle: LeadLifecycle = LeadLifecycle.new
     rating: Optional[str] = None
     converted_account_crm_id: Optional[str] = None
+    email_opt_out: Optional[bool] = None
 
     @field_validator("email", mode="before")
     @classmethod

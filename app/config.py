@@ -34,6 +34,12 @@ class Settings:
     backoff_base: float = 0.5
     backoff_cap: float = 8.0
     query_batch_size: int = 200
+    retry_budget_per_run: int = 500          # max retried calls in one run
+    circuit_breaker_threshold: int = 5       # consecutive failed calls (after retries) before stopping the run
+    api_budget_fraction: float = 0.8         # stop the run once this share of the daily CRM API limit is used
+    run_lock_ttl_seconds: int = 900          # lease length; renewed while a run is making progress
+    require_marketing_consent: bool = False  # True: contacts without an explicit consent flag are rejected
+    marketing_source: str = ""               # file:<path> | dir:<path> | gs://bucket/prefix (overrides the path)
     # --- AI features (stages 2, 4, 5) ---
     llm_provider: str = "offline"            # offline | vertex
     gcp_project: str = ""
@@ -67,6 +73,12 @@ class Settings:
             backoff_base=float(e("RETRY_BACKOFF_BASE_SECONDS", "0.5")),
             backoff_cap=float(e("RETRY_BACKOFF_CAP_SECONDS", "8")),
             query_batch_size=int(e("CRM_QUERY_BATCH_SIZE", "200")),
+            retry_budget_per_run=int(e("RETRY_BUDGET_PER_RUN", "500")),
+            circuit_breaker_threshold=int(e("CIRCUIT_BREAKER_THRESHOLD", "5")),
+            api_budget_fraction=float(e("CRM_API_BUDGET_FRACTION", "0.8")),
+            run_lock_ttl_seconds=int(e("RUN_LOCK_TTL_SECONDS", "900")),
+            require_marketing_consent=e("REQUIRE_MARKETING_CONSENT", "false").lower() == "true",
+            marketing_source=e("MARKETING_SOURCE", ""),
             llm_provider=e("LLM_PROVIDER", "offline"),
             gcp_project=e("GOOGLE_CLOUD_PROJECT", ""),
             vertex_location=e("VERTEX_LOCATION", "us-central1"),

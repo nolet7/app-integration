@@ -390,6 +390,21 @@
         "unique": true,
         "referenceTo": [],
         "picklistValues": []
+      },
+      {
+        "name": "MasterRecordId",
+        "label": "Merged Into",
+        "type": "reference",
+        "length": 0,
+        "createable": false,
+        "updateable": false,
+        "nillable": true,
+        "externalId": false,
+        "unique": false,
+        "referenceTo": [
+          "Account"
+        ],
+        "picklistValues": []
       }
     ],
     "urls": {

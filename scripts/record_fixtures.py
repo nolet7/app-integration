@@ -29,7 +29,8 @@ FIXED = datetime(2026, 12, 14, 9, 0, 0, tzinfo=timezone.utc)
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        app = create_app(f"{tmp}/crm.db", client_id="rec", client_secret="rec", faults="", clock=lambda: FIXED)
+        app = create_app(f"{tmp}/crm.db", client_id="rec", client_secret="rec", faults="", clock=lambda: FIXED,
+                         strict_limits=False)
         c = TestClient(app)
         tok = c.post("/services/oauth2/token", data={"grant_type": "client_credentials",
                                                       "client_id": "rec", "client_secret": "rec"}).json()
@@ -50,15 +51,29 @@ def main() -> None:
         save("query_page1", p1)
         save("query_page2", c.get(p1.json()["nextRecordsUrl"], headers=h))
         url = f"{base}/sobjects/Lead/External_Id__c/MKT-REC-1"
-        save("upsert_created", c.patch(url, json={"LastName": "Recorded", "Company": "Fixture Co"}, headers=h))
+        save("upsert_created", c.patch(url, json={"LastName": "Recorded", "Company": "Fixture Co",
+                                                             "Email": "recorded@example.com"}, headers=h))
         save("upsert_updated", c.patch(url, json={"Phone": "+1 555 0100"}, headers=h))
         save("get_by_external_id", c.get(url, headers=h))
         save("not_found", c.get(f"{base}/sobjects/Lead/External_Id__c/MKT-NOPE", headers=h))
         save("required_field_missing", c.patch(f"{base}/sobjects/Lead/External_Id__c/MKT-REC-2",
                                                json={"FirstName": "x"}, headers=h))
+        save("duplicates_detected", c.post(f"{base}/sobjects/Lead", json={
+            "LastName": "Dupe", "Company": "Fixture Co", "Email": "RECORDED@example.com"}, headers=h))
+        save("composite_upsert", c.patch(f"{base}/composite/sobjects/Lead/External_Id__c", json={"records": [
+            {"attributes": {"type": "Lead"}, "External_Id__c": "MKT-REC-1", "Title": "Buyer"},
+            {"attributes": {"type": "Lead"}, "External_Id__c": "MKT-REC-3", "LastName": "New", "Company": "C",
+             "Phone": "+1 555 0101"},
+            {"attributes": {"type": "Lead"}, "External_Id__c": "MKT-REC-4", "LastName": "Dupe", "Company": "C",
+             "Email": "recorded@example.com"}]}, headers=h))
+        save("query_all_merged", c.get(f"{base}/queryAll", params={
+            "q": "SELECT Id, IsDeleted, MasterRecordId FROM Lead WHERE IsDeleted = true"}, headers=h))
         app.state.faults.update(rate_limit=1.0)
-        save("request_limit_exceeded", c.get(f"{base}/limits", headers=h))
+        save("request_limit_throttled", c.get(f"{base}/limits", headers=h))
         app.state.faults.update(rate_limit=0.0)
+        c.post("/admin/limits", json={"used": 15000, "limit": 15000})
+        save("request_limit_exceeded", c.get(f"{base}/limits", headers=h))
+        c.post("/admin/limits", json={"used": 0})
         c.post("/admin/revoke-tokens")
         save("invalid_session", c.get(f"{base}/limits", headers=h))
 

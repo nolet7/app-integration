@@ -39,7 +39,7 @@ def test_api_disabled_without_configured_key(settings, crm_http):
 
 
 def test_run_sync_and_read_metrics(api):
-    r = api.post("/api/sync/run", json={"direction": "both"}, headers={**KEY, "X-Correlation-ID": "demo-123"})
+    r = api.post("/api/sync/run", json={"direction": "both", "wait": True}, headers={**KEY, "X-Correlation-ID": "demo-123"})
     assert r.status_code == 200
     assert r.json()["run"]["correlation_id"] == "demo-123"
     assert r.headers["X-Correlation-ID"] == "demo-123"
@@ -54,7 +54,7 @@ def test_run_sync_and_read_metrics(api):
 
 
 def test_correlation_id_reaches_the_crm(api, crm_app):
-    api.post("/api/sync/run", json={"direction": "inbound"}, headers={**KEY, "X-Correlation-ID": "trace-me"})
+    api.post("/api/sync/run", json={"direction": "inbound", "wait": True}, headers={**KEY, "X-Correlation-ID": "trace-me"})
     assert any(r["correlation_id"] == "trace-me" for r in crm_app.state.store.recent_requests(100))
 
 
@@ -78,7 +78,25 @@ def test_dashboard_actions(api):
     auth = ("ops", "test-api-key")
     r = api.post("/ui/sync", data={"direction": "both", "source_file": "marketing_leads_day1.json"},
                  auth=auth, follow_redirects=False)
-    assert r.status_code == 303 and "finished" in r.headers["location"]
+    assert r.status_code == 303 and "started" in r.headers["location"]
     assert "%23" in r.headers["location"]  # "Run #n" survives the redirect (regression)
     r = api.post("/ui/reconcile", auth=auth, follow_redirects=False)
     assert "Reconciled" in r.headers["location"]
+
+
+def test_background_run_and_concurrency(api, store):
+    import time
+    r = api.post("/api/sync/run", json={"direction": "both"}, headers=KEY)
+    assert r.status_code == 202
+    run_id = r.json()["run"]["id"]
+    for _ in range(100):
+        status = api.get(f"/api/sync/runs/{run_id}", headers=KEY).json()["run"]["status"]
+        if status != "running":
+            break
+        time.sleep(0.05)
+    assert status == "success"
+    # A run holding the lease blocks a second one, from any instance
+    from app.sync.engine import LOCK_NAME
+    assert store.acquire_lock(LOCK_NAME, "other-instance", 60)
+    assert api.post("/api/sync/run", json={"direction": "both", "wait": True}, headers=KEY).status_code == 409
+    store.release_lock(LOCK_NAME, "other-instance")

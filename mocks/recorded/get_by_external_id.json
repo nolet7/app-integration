@@ -3,13 +3,13 @@
   "body": {
     "attributes": {
       "type": "Lead",
-      "url": "/services/data/v59.0/sobjects/Lead/00Qwk1Emju3JiReAAA"
+      "url": "/services/data/v59.0/sobjects/Lead/00Q6fnopyTwINw7AAA"
     },
     "FirstName": null,
     "LastName": "Recorded",
     "Company": "Fixture Co",
     "Title": null,
-    "Email": null,
+    "Email": "recorded@example.com",
     "Phone": "+1 555 0100",
     "Status": "Open - Not Contacted",
     "LeadSource": null,
@@ -19,8 +19,9 @@
     "IsConverted": false,
     "ConvertedAccountId": null,
     "ConvertedOpportunityId": null,
+    "MasterRecordId": null,
     "External_Id__c": "MKT-REC-1",
-    "Id": "00Qwk1Emju3JiReAAA",
+    "Id": "00Q6fnopyTwINw7AAA",
     "IsDeleted": false,
     "OwnerId": "005000000000001AAA",
     "CreatedDate": "2026-12-14T09:00:00.000+0000",

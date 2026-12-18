@@ -41,7 +41,7 @@ def clock():
 @pytest.fixture
 def crm_app(tmp_path, clock):
     return create_crm_app(str(tmp_path / "crm.db"), client_id=CLIENT_ID, client_secret=CLIENT_SECRET,
-                          faults="", fault_seed=1, clock=clock, seed_data=True)
+                          faults="", fault_seed=1, clock=clock, seed_data=True, strict_limits=False)
 
 
 @pytest.fixture
@@ -63,6 +63,9 @@ TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
 def _fresh_postgres(url: str) -> str:
     import psycopg
     with psycopg.connect(url, autocommit=True) as conn:
+        # Close connections left open by earlier tests' pools so they cannot pile up or hold locks.
+        conn.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                     "WHERE datname = current_database() AND pid <> pg_backend_pid()")
         conn.execute("DROP SCHEMA public CASCADE")
         conn.execute("CREATE SCHEMA public")
     return url

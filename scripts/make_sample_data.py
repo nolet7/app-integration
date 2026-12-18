@@ -79,6 +79,10 @@ def main() -> None:
     for cid in ("1006", "1018"):
         d2[cid]["updated_at"] = "2026-12-15T09:45:00Z"
     day2 += [contact(rng, n, "2026-12-15T11:00:00Z") for n in (1032, 1033, 1034)]
+    # Consent: an existing contact unsubscribes; a new contact arrives without consent
+    d2["1009"]["consent_marketing"] = False
+    d2["1009"]["updated_at"] = "2026-12-15T10:00:00Z"
+    day2.append({**contact(rng, 1035, "2026-12-15T11:05:00Z"), "consent_marketing": False})
 
     OUT.mkdir(exist_ok=True)
     (OUT / "marketing_leads_day1.json").write_text(json.dumps(day1, indent=2) + "\n")

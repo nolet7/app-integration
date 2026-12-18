@@ -44,7 +44,7 @@ INBOUND: dict[Entity, dict[str, Any]] = {
             "BillingCity": ("city", None), "BillingCountry": ("country", None),
             "AnnualRevenue": ("annual_revenue", None), "NumberOfEmployees": ("employees", None),
         },
-        "ignore": SYSTEM_IGNORE,
+        "ignore": SYSTEM_IGNORE | {"MasterRecordId"},
     },
     Entity.lead: {
         "map": {
@@ -54,8 +54,9 @@ INBOUND: dict[Entity, dict[str, Any]] = {
             "Email": ("email", None), "Phone": ("phone", None), "LeadSource": ("source", None),
             "Status": ("lifecycle", "lead_status"), "Rating": ("rating", None),
             "ConvertedAccountId": ("converted_account_crm_id", None),
+            "HasOptedOutOfEmail": ("email_opt_out", None),
         },
-        "ignore": SYSTEM_IGNORE | {"IsConverted", "ConvertedOpportunityId", "Industry"},
+        "ignore": SYSTEM_IGNORE | {"IsConverted", "ConvertedOpportunityId", "Industry", "MasterRecordId"},
     },
     Entity.opportunity: {
         "map": {
@@ -74,6 +75,8 @@ INBOUND: dict[Entity, dict[str, Any]] = {
 class MapResult:
     record: Any = None
     errors: list[str] = field(default_factory=list)
+    error_code: str = "INVALID_INPUT"
+    no_consent: bool = False
     unmapped_fields: list[str] = field(default_factory=list)
     unmapped_values: list[str] = field(default_factory=list)
 
@@ -124,10 +127,24 @@ MARKETING_SOURCE_TO_LEAD_SOURCE = {
     "inbound-call": "Phone Inquiry", "list-import": "Purchased List", "inbound-email": "Web",
 }
 MARKETING_KNOWN_FIELDS = {"contact_id", "full_name", "first_name", "last_name", "email", "company_name",
-                          "phone", "job_title", "source", "updated_at"}
+                          "phone", "job_title", "source", "updated_at", "consent_marketing"}
 # Fields the marketing system owns in the CRM. Sales-owned fields (Status, Rating)
 # are never written by the integration, so it cannot undo a rep's work.
-MARKETING_OWNED_FIELDS = ["FirstName", "LastName", "Company", "Title", "Email", "Phone", "LeadSource"]
+MARKETING_OWNED_FIELDS = ["FirstName", "LastName", "Company", "Title", "Email", "Phone", "LeadSource",
+                          "HasOptedOutOfEmail"]
+
+
+def parse_consent(v: Any) -> Optional[bool]:
+    if v is None or v == "":
+        return None
+    if isinstance(v, bool):
+        return v
+    s = str(v).strip().lower()
+    if s in ("true", "yes", "y", "1", "opted_in", "granted"):
+        return True
+    if s in ("false", "no", "n", "0", "opted_out", "unsubscribed", "revoked"):
+        return False
+    return None
 
 
 def marketing_external_id(contact_id: Any) -> str:
@@ -152,7 +169,8 @@ def split_name(raw: dict) -> tuple[Optional[str], Optional[str]]:
     return (parts[0], parts[1]) if len(parts) == 2 else (None, parts[0])
 
 
-def map_marketing_contact(raw: dict) -> MapResult:
+def map_marketing_contact(raw: dict, require_consent: bool = False) -> MapResult:
+    """Map a marketing row. `no_consent` marks contacts that must not become new leads (see engine)."""
     result = MapResult()
     result.unmapped_fields = sorted(k for k, v in raw.items()
                                     if k not in MARKETING_KNOWN_FIELDS and v not in (None, ""))
@@ -165,15 +183,22 @@ def map_marketing_contact(raw: dict) -> MapResult:
         result.unmapped_values.append(f"source={source_raw}")
         source = "Other"
     first, last = split_name(raw)
+    consent = parse_consent(raw.get("consent_marketing"))
+    if raw.get("consent_marketing") not in (None, "") and consent is None:
+        result.unmapped_values.append(f"consent_marketing={raw.get('consent_marketing')}")
     try:
         result.record = Lead.model_validate({
             "external_id": marketing_external_id(raw["contact_id"]),
             "first_name": first, "last_name": last, "company": raw.get("company_name"),
             "title": raw.get("job_title"), "email": raw.get("email"),
             "phone": normalise_phone(raw.get("phone")), "source": source,
+            "email_opt_out": None if consent is None else not consent,
         })
     except ValidationError as exc:
         result.errors = _validation_errors(exc)
+        return result
+    if consent is False or (consent is None and require_consent):
+        result.no_consent = True
     return result
 
 
@@ -182,4 +207,5 @@ def lead_to_crm_payload(lead: Lead) -> dict[str, Any]:
     return {
         "FirstName": lead.first_name, "LastName": lead.last_name, "Company": lead.company,
         "Title": lead.title, "Email": lead.email, "Phone": lead.phone, "LeadSource": lead.source,
+        "HasOptedOutOfEmail": bool(lead.email_opt_out),
     }

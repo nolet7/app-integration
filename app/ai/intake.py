@@ -79,6 +79,11 @@ class CompositeSource(SourceAdapter):
             rows += s.fetch()
         return rows
 
+    def ack(self) -> None:
+        for s in self.sources:
+            if hasattr(s, "ack"):
+                s.ack()
+
     def health_check(self) -> HealthStatus:
         checks = [s.health_check() for s in self.sources]
         return HealthStatus(all(c.ok for c in checks), "; ".join(c.detail for c in checks))

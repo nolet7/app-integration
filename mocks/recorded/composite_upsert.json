@@ -1,0 +1,44 @@
+{
+  "status": 200,
+  "body": [
+    {
+      "id": "00Q6fnopyTwINw7AAA",
+      "success": true,
+      "errors": [],
+      "created": false
+    },
+    {
+      "id": "00QW2Lm5GAWYNXEAAA",
+      "success": true,
+      "errors": [],
+      "created": true
+    },
+    {
+      "success": false,
+      "errors": [
+        {
+          "statusCode": "DUPLICATES_DETECTED",
+          "message": "Use one of these records?",
+          "fields": [
+            "Email"
+          ],
+          "duplicateResult": {
+            "duplicateRule": "Standard_Lead_Duplicate_Rule",
+            "matchResults": [
+              {
+                "entityType": "Lead",
+                "matchRecords": [
+                  {
+                    "record": {
+                      "Id": "00Q6fnopyTwINw7AAA"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

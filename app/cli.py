@@ -25,8 +25,14 @@ from app.sync.metrics import compute_metrics, run_metrics
 
 
 def _engine(settings: Settings, source: str | None = None) -> SyncEngine:
-    return SyncEngine(SyncStore(settings.db_target), SalesforceAdapter(settings),
-                      MarketingFileSource(source or settings.marketing_source_path))
+    from app.ai.intake import CompositeSource, IntakeSource
+    from app.connectors.exports import build_marketing_source
+    store = SyncStore(settings.db_target)
+    marketing = MarketingFileSource(source) if source else \
+        build_marketing_source(settings.marketing_source, settings.marketing_source_path, store)
+    src = CompositeSource(marketing, IntakeSource(store)) if settings.intake_enabled else marketing
+    return SyncEngine(store, SalesforceAdapter(settings), src, lock_ttl=settings.run_lock_ttl_seconds,
+                      require_consent=settings.require_marketing_consent)
 
 
 def smoke(settings: Settings, service_url: str) -> int:
@@ -42,7 +48,7 @@ def smoke(settings: Settings, service_url: str) -> int:
         if unauth.status_code != 401:
             failures.append("unauthenticated sync was not rejected")
         hdr = {"X-API-Key": settings.api_key}
-        run = c.post("/api/sync/run", json={"direction": "both"}, headers=hdr)
+        run = c.post("/api/sync/run", json={"direction": "both", "wait": True}, headers=hdr)
         print("primary workflow:", run.status_code, run.json().get("run", {}).get("status") if run.status_code == 200 else run.text)
         if run.status_code != 200 or run.json()["run"]["status"] not in ("success", "partial"):
             failures.append("sync run failed")
@@ -75,7 +81,12 @@ def main(argv: list[str] | None = None) -> int:
         store = SyncStore(settings.db_target)
         print(f"schema ready ({store.dialect})")  # never print the URL: it can contain a password
     elif args.cmd == "sync":
-        run = _engine(settings, args.source).run(args.direction, trigger="cli")
+        from app.sync.engine import RunInProgress
+        try:
+            run = _engine(settings, args.source).run(args.direction, trigger="cli")
+        except RunInProgress as exc:
+            print(f"skipped: {exc}")
+            return 0  # a scheduled job overlapping a running one is not an error
         print(json.dumps({"run_id": run["id"], "status": run["status"], **run_metrics(run)}, indent=2))
         return 0 if run["status"] in ("success", "partial") else 1
     elif args.cmd == "reconcile":

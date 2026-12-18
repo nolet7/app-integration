@@ -66,6 +66,8 @@ OBJECTS: dict[str, dict] = {
             "Description": {"type": "textarea", "label": "Description", "length": 32000},
             "External_Id__c": {"type": "string", "label": "External Id", "length": 80,
                                "external_id": True, "unique": True},
+            "MasterRecordId": {"type": "reference", "label": "Merged Into", "reference_to": "Account",
+                               "readonly": True},
         },
     },
     "Lead": {
@@ -86,12 +88,14 @@ OBJECTS: dict[str, dict] = {
             "LeadSource": {"type": "picklist", "label": "Lead Source", "values": LEAD_SOURCES},
             "Industry": {"type": "picklist", "label": "Industry", "values": INDUSTRIES},
             "Rating": {"type": "picklist", "label": "Rating", "values": ["Hot", "Warm", "Cold"]},
+            "HasOptedOutOfEmail": {"type": "boolean", "label": "Email Opt Out", "default": False},
             "Description": {"type": "textarea", "label": "Description", "length": 32000},
             "IsConverted": {"type": "boolean", "label": "Converted", "readonly": True, "default": False},
             "ConvertedAccountId": {"type": "reference", "label": "Converted Account",
                                    "reference_to": "Account", "readonly": True},
             "ConvertedOpportunityId": {"type": "reference", "label": "Converted Opportunity",
                                        "reference_to": "Opportunity", "readonly": True},
+            "MasterRecordId": {"type": "reference", "label": "Merged Into", "reference_to": "Lead", "readonly": True},
             "External_Id__c": {"type": "string", "label": "External Id", "length": 80,
                                "external_id": True, "unique": True},
         },
@@ -171,3 +175,16 @@ def describe(obj: str) -> dict:
             "rowTemplate": f"/services/data/{API_VERSION}/sobjects/{obj}/{{ID}}",
         },
     }
+
+
+# Org automation that a real Salesforce org typically has, emulated so the integration must cope with it.
+VALIDATION_RULES = {
+    # object: [(rule name, predicate(record) -> True when INVALID, error message, fields)]
+    "Lead": [("Lead_Requires_Contact_Method",
+              lambda r: not (r.get("Email") or r.get("Phone")),
+              "A lead needs an email address or a phone number.", ["Email", "Phone"])],
+}
+DUPLICATE_RULES = {
+    # object: field matched case-insensitively on insert (standard "Leads with the same email" rule)
+    "Lead": "Email",
+}

@@ -44,7 +44,8 @@ def test_restricted_picklist_and_unknown_field(crm_http, crm_token):
 
 def test_upsert_by_external_id_creates_then_updates(crm_http, crm_token):
     url = f"{BASE}/sobjects/Lead/External_Id__c/MKT-9"
-    first = crm_http.patch(url, json={"LastName": "Okafor", "Company": "Acme"}, headers=crm_token)
+    first = crm_http.patch(url, json={"LastName": "Okafor", "Company": "Acme", "Email": "okafor@example.com"},
+                           headers=crm_token)
     second = crm_http.patch(url, json={"Phone": "+1 555 0100"}, headers=crm_token)
     assert first.status_code == 201 and first.json()["created"] is True
     assert second.status_code == 200 and second.json()["created"] is False
@@ -54,7 +55,7 @@ def test_upsert_by_external_id_creates_then_updates(crm_http, crm_token):
 
 
 def test_idempotency_key_replays_create(crm_http, crm_token):
-    body = {"LastName": "Replay", "Company": "Acme"}
+    body = {"LastName": "Replay", "Company": "Acme", "Phone": "+1 555 0100"}
     h = {**crm_token, "Idempotency-Key": "abc123"}
     a = crm_http.post(f"{BASE}/sobjects/Lead", json=body, headers=h)
     b = crm_http.post(f"{BASE}/sobjects/Lead", json=body, headers=h)

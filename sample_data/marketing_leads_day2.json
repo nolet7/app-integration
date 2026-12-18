@@ -108,11 +108,12 @@
     "phone": "(415) 555-0109",
     "job_title": "Head of RevOps",
     "source": "list-import",
-    "updated_at": "2026-12-14T09:15:00Z",
+    "updated_at": "2026-12-15T10:00:00Z",
     "utm_campaign": "fall-tradeshow",
     "lifecycle_stage": "mql",
     "first_name": "Yusuf",
-    "last_name": "Larsen"
+    "last_name": "Larsen",
+    "consent_marketing": false
   },
   {
     "contact_id": "1010",
@@ -429,5 +430,18 @@
     "lifecycle_stage": "sql",
     "first_name": "Grace",
     "last_name": "Holm"
+  },
+  {
+    "contact_id": "1035",
+    "email": "luis.dumont.1035@example.com",
+    "company_name": "Harborline Logistics",
+    "phone": "(415) 555-0135",
+    "job_title": "VP Operations",
+    "source": "webinar",
+    "updated_at": "2026-12-15T11:05:00Z",
+    "utm_campaign": "organic",
+    "lifecycle_stage": "mql",
+    "full_name": "Luis Dumont",
+    "consent_marketing": false
   }
 ]

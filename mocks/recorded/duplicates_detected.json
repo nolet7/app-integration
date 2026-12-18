@@ -1,0 +1,27 @@
+{
+  "status": 400,
+  "body": [
+    {
+      "message": "Use one of these records?",
+      "errorCode": "DUPLICATES_DETECTED",
+      "fields": [
+        "Email"
+      ],
+      "duplicateResult": {
+        "duplicateRule": "Standard_Lead_Duplicate_Rule",
+        "matchResults": [
+          {
+            "entityType": "Lead",
+            "matchRecords": [
+              {
+                "record": {
+                  "Id": "00Q6fnopyTwINw7AAA"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

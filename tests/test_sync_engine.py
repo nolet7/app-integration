@@ -66,7 +66,7 @@ def test_exhausted_retries_are_recorded_and_recovered_next_run(engine, crm_app, 
     set_faults(crm_app, server_error=1.0)
     run = engine.run("outbound")
     assert run["status"] == "partial" and run["failed"] == 26
-    assert all(e["stage"] in ("outbound_upsert", "outbound_validation") for e in store.list_exceptions())
+    assert {e["stage"] for e in store.list_exceptions()} <= {"outbound_read", "outbound_upsert", "outbound_validation"}
     set_faults(crm_app, server_error=0)
     run = engine.run("outbound")
     assert run["succeeded"] == 26 and run["failed"] == 0

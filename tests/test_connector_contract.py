@@ -13,7 +13,8 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.connectors.base import ConnectorError
+from app.connectors.base import (ApiBudgetReached, ApiLimitExhausted, CircuitOpen, ConnectorError,
+                                 RetryBudgetExhausted)
 from app.connectors.salesforce import SalesforceAdapter
 from app.models.canonical import Entity
 
@@ -89,11 +90,58 @@ def test_retries_server_errors_then_succeeds():
     assert all(0 <= s <= 8 for s in sleeps)
 
 
-def test_salesforce_request_limit_is_retried_and_counted_as_throttle():
-    script = Script(recorded("request_limit_exceeded"), recorded("upsert_updated"))
+def test_transient_throttle_is_retried_and_counted():
+    script = Script(recorded("request_limit_throttled"), recorded("upsert_updated"))
     adapter, _ = make_adapter(script)
     adapter.upsert(Entity.lead, "MKT-REC-1", {"Phone": "1"}, "k")
     assert adapter.stats.throttled == 1 and adapter.stats.retries == 1
+
+
+def test_daily_limit_stops_immediately_without_retry():
+    script = Script(recorded("request_limit_exceeded"))
+    adapter, sleeps = make_adapter(script)
+    with pytest.raises(ApiLimitExhausted):
+        adapter.upsert(Entity.lead, "MKT-REC-1", {"Phone": "1"}, "k")
+    assert sleeps == [] and len(script.api_calls) == 1
+
+
+def test_api_budget_stops_before_the_limit():
+    resp = recorded("upsert_updated")
+    resp.headers["Sforce-Limit-Info"] = "api-usage=850/1000"
+    script = Script(resp, recorded("upsert_updated"))
+    adapter, _ = make_adapter(script)
+    adapter.upsert(Entity.lead, "MKT-REC-1", {"Phone": "1"}, "k")
+    with pytest.raises(ApiBudgetReached):
+        adapter.upsert(Entity.lead, "MKT-REC-1", {"Phone": "2"}, "k")
+    assert len(script.api_calls) == 1  # the second call was never sent
+
+
+def test_retry_budget_and_circuit_breaker():
+    script = Script(*[httpx.Response(503) for _ in range(20)])
+    adapter, _ = make_adapter(script, max_attempts=2)
+    adapter.settings.retry_budget_per_run = 1
+    adapter.begin_run()
+    with pytest.raises(ConnectorError):
+        adapter.upsert(Entity.lead, "A", {}, "k")           # uses the only retry
+    with pytest.raises(RetryBudgetExhausted):
+        adapter.upsert(Entity.lead, "B", {}, "k")
+    adapter.settings.retry_budget_per_run, adapter.settings.circuit_breaker_threshold = 100, 2
+    adapter.begin_run()
+    with pytest.raises(ConnectorError):
+        adapter.upsert(Entity.lead, "C", {}, "k")
+    with pytest.raises(CircuitOpen):
+        adapter.upsert(Entity.lead, "D", {}, "k")
+
+
+def test_composite_upsert_parses_per_record_results():
+    script = Script(recorded("composite_upsert"))
+    adapter, _ = make_adapter(script)
+    res = adapter.upsert_many(Entity.lead, [("MKT-REC-1", {"Title": "Buyer"}), ("MKT-REC-3", {}), ("MKT-REC-4", {})])
+    assert [r.ok for r in res] == [True, True, False]
+    assert res[1].created and not res[0].created
+    assert res[2].error_code == "DUPLICATES_DETECTED" and res[2].duplicate_ids
+    body = json.loads(script.api_calls[0].content)
+    assert body["allOrNone"] is False and body["records"][0]["External_Id__c"] == "MKT-REC-1"
 
 
 def test_retry_after_header_is_honoured():
