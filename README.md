@@ -13,6 +13,8 @@ It ships two applications:
 
 Northwind Industrial Supply (fictional) moves marketing leads into its CRM with a weekly CSV import. Leads reach reps up to a week late, the same person becomes two leads, the import overwrites phone numbers reps corrected, new campaign sources silently disappear, and the nightly warehouse export dies when the CRM throttles it. Full discovery notes: [`docs/01-discovery.md`](docs/01-discovery.md).
 
+**New here?** Start with [`docs/project-workflow.md`](docs/project-workflow.md): it follows each request through the system and explains how the FDE approach solved each customer problem.
+
 ## Outcome
 
 One service replaces the weekly import and the nightly export. It writes each marketing lead once, keyed by a stable external id, pulls only what changed in the CRM, never writes a field sales owns, and hands genuine conflicts to a person. Optimised metrics: **sync success rate, records reconciled, retry rate, conflict rate.**
