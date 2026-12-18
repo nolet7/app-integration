@@ -79,5 +79,6 @@ def test_dashboard_actions(api):
     r = api.post("/ui/sync", data={"direction": "both", "source_file": "marketing_leads_day1.json"},
                  auth=auth, follow_redirects=False)
     assert r.status_code == 303 and "finished" in r.headers["location"]
+    assert "%23" in r.headers["location"]  # "Run #n" survives the redirect (regression)
     r = api.post("/ui/reconcile", auth=auth, follow_redirects=False)
     assert "Reconciled" in r.headers["location"]
