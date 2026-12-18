@@ -54,7 +54,7 @@ def test_existing_leads_are_adopted_not_duplicated(engine, crm_app):
     # Leads typed in by hand before the integration existed (same people as marketing 1001 and 1002)
     manual = s.insert("Lead", {"FirstName": "Ada", "LastName": "Petrov", "Company": "Bluepeak Energy",
                                "Email": "ADA.PETROV.1001@example.com", "Status": "Working - Contacted"})
-    titled = s.insert("Lead", {"LastName": "Rossi", "Company": "Harborline Logistics",
+    s.insert("Lead", {"LastName": "Rossi", "Company": "Harborline Logistics",
                                "Email": "dev.rossi.1002@example.com", "Title": "Head of Ops"})
     run = engine.run("outbound")
     out = run["details"]["outbound"]["lead"]

@@ -18,7 +18,7 @@ from app.connectors.marketing import MarketingFileSource
 from app.connectors.salesforce import SalesforceAdapter
 from app.main import create_app
 from app.sync.engine import SyncEngine
-from tests.conftest import DAY2, ROOT, crm_leads_with_external_id
+from tests.conftest import DAY2, ROOT, crm_leads_with_external_id, ui_post
 
 DOCS = ROOT / "sample_data" / "documents"
 KEY = {"X-API-Key": "test-api-key"}
@@ -304,11 +304,11 @@ def test_ai_pages_render(api):
         page = api.get(path, auth=auth)
         assert page.status_code == 200, path
         assert "Document intake" in page.text
-    r = api.post("/ui/intake", data={"doc_kind": "badge_scan", "text": doc("badge_scan__03.txt")}, auth=auth,
-                 follow_redirects=False)
+    r = ui_post(api, "/ui/intake", {"doc_kind": "badge_scan", "text": doc("badge_scan__03.txt")}, auth=auth,
+                follow_redirects=False)
     from urllib.parse import unquote
     assert "Document #1: needs review" in unquote(r.headers["location"])
-    page = api.post("/ui/assistant", data={"question": "Who won the 1998 World Cup?", "role": "admin"}, auth=auth)
+    page = ui_post(api, "/ui/assistant", {"question": "Who won the 1998 World Cup?", "role": "admin"}, auth=auth)
     assert REFUSAL.replace("'", "&#39;") in page.text
 
 

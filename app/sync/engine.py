@@ -30,6 +30,7 @@ from app.auth.oauth import AuthError
 from app.connectors.base import ConnectorError, CRMAdapter, FatalConnectorError, SourceAdapter
 from app.models.canonical import Entity
 from app.observability import correlation_id, get_logger, log, new_correlation_id
+from app.privacy import is_suppressed
 from app.storage.db import SyncStore
 from app.sync.mapping import MARKETING_OWNED_FIELDS, lead_to_crm_payload, map_inbound, map_marketing_contact
 
@@ -164,6 +165,11 @@ class SyncEngine:
                 per["rejected"] += 1
                 self.store.add_exception(run_id, "lead", f"contact_id={raw.get('contact_id')}", "outbound_validation",
                                          res.error_code, "; ".join(res.errors))
+                continue
+            if is_suppressed(self.store, res.record.email):
+                per["rejected"] += 1  # the person asked to be erased: never recreate them
+                self.store.add_exception(run_id, "lead", f"contact_id={raw.get('contact_id')}", "outbound_privacy",
+                                         "ERASED", "contact is on the erasure suppression list")
                 continue
             valid.append((raw, res.record, res.no_consent))
 

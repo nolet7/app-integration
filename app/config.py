@@ -47,6 +47,15 @@ class Settings:
     vertex_model: str = "gemini-2.5-flash"   # check the models enabled in your project
     assistant_keys: str = ""                 # "key1:sales,key2:marketing,key3:analyst"
     intake_enabled: bool = True
+    # --- security ---
+    api_keys: str = ""                       # SYNC_API_KEYS: comma-separated admin keys (rotation)
+    operator_auth: str = "basic"             # basic | iap
+    operator_users: str = ""                 # basic: "alice:<pbkdf2 hash>[:operator|viewer],..."
+    operator_emails: str = ""                # iap: emails with the operator role
+    viewer_emails: str = ""                  # iap: read-only dashboard access
+    iap_audience: str = ""                   # iap: /projects/<number>/locations/<region>/services/<service>
+    api_rate_per_minute: int = 120
+    assistant_rate_per_minute: int = 30
     # --- Google Cloud ---
     crm_id_token_audience: str = ""          # private Cloud Run CRM: send a Google ID token
     entities: list[str] = field(default_factory=lambda: ["account", "opportunity", "lead"])
@@ -86,12 +95,27 @@ class Settings:
             assistant_keys=e("ASSISTANT_KEYS", ""),
             intake_enabled=e("INTAKE_ENABLED", "true").lower() == "true",
             crm_id_token_audience=e("CRM_ID_TOKEN_AUDIENCE", ""),
+            api_keys=e("SYNC_API_KEYS", ""),
+            operator_auth=e("OPERATOR_AUTH", "basic"),
+            operator_users=e("OPERATOR_USERS", ""),
+            operator_emails=e("OPERATOR_EMAILS", ""),
+            viewer_emails=e("VIEWER_EMAILS", ""),
+            iap_audience=e("IAP_AUDIENCE", ""),
+            api_rate_per_minute=int(e("API_RATE_PER_MINUTE", "120")),
+            assistant_rate_per_minute=int(e("ASSISTANT_RATE_PER_MINUTE", "30")),
         )
+
+    @property
+    def admin_keys(self) -> list[str]:
+        keys = [k.strip() for k in self.api_keys.split(",") if k.strip()]
+        if self.api_key:
+            keys.append(self.api_key)
+        return keys
 
     def role_for_key(self, key: str) -> str | None:
         """SYNC_API_KEY is the admin key; ASSISTANT_KEYS map extra keys to assistant roles."""
         import secrets
-        if self.api_key and secrets.compare_digest(key, self.api_key):
+        if key and any(secrets.compare_digest(key, k) for k in self.admin_keys):
             return "admin"
         for pair in filter(None, (p.strip() for p in self.assistant_keys.split(","))):
             k, _, role = pair.partition(":")

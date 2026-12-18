@@ -9,7 +9,7 @@
 <div class="card">
   <div class="hd"><h2>Conflict-triage agent</h2><span class="muted small">Reads evidence with read-only tools and proposes a resolution. Nothing changes until you approve. Reasoner: <code>{{ provider }}</code></span></div>
   <div class="bd controls">
-    <form method="post" action="/ui/agent/triage"><button class="primary">Triage {{ open_count }} open conflict{{ '' if open_count == 1 else 's' }}</button></form>
+    <form method="post" action="/ui/agent/triage"><input type="hidden" name="csrf" value="{{ request.state.csrf }}"><button class="primary">Triage {{ open_count }} open conflict{{ '' if open_count == 1 else 's' }}</button></form>
   </div>
 </div>
 <div class="card">
@@ -29,8 +29,8 @@
         Lead status {{ ev.crm_lead_status or '?' }}<br>Past decisions: keep {{ ev.past_decisions.keep_crm }}, use marketing {{ ev.past_decisions.accept_source }}<br>
         Tools: {% for t in p.trace if t.tool %}{{ t.tool }}{{ '' if t.ok else ' (failed)' }}{{ ', ' if not loop.last }}{% endfor %}</td>
       <td><div style="display:flex;flex-direction:column;gap:6px">
-        <form method="post" action="/ui/agent/proposals/{{ p.id }}/approve"><button class="small primary">Approve</button></form>
-        <form method="post" action="/ui/agent/proposals/{{ p.id }}/reject"><button class="small">Reject</button></form></div></td>
+        <form method="post" action="/ui/agent/proposals/{{ p.id }}/approve"><input type="hidden" name="csrf" value="{{ request.state.csrf }}"><button class="small primary">Approve</button></form>
+        <form method="post" action="/ui/agent/proposals/{{ p.id }}/reject"><input type="hidden" name="csrf" value="{{ request.state.csrf }}"><button class="small">Reject</button></form></div></td>
     </tr>
     {% else %}<tr><td colspan="6" class="muted">No pending proposals.</td></tr>{% endfor %}
   </table>

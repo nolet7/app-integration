@@ -277,6 +277,9 @@ class SalesforceAdapter(CRMAdapter):
                                                message=err.get("message", ""), duplicate_ids=dup_ids))
         return results
 
+    def delete(self, entity: Entity, crm_id: str) -> None:
+        self.request("DELETE", f"{self.api}/sobjects/{SOBJECT[entity]}/{crm_id}")
+
     def update_by_id(self, entity: Entity, crm_id: str, payload: dict) -> None:
         self.request("PATCH", f"{self.api}/sobjects/{SOBJECT[entity]}/{crm_id}", json=payload)
 

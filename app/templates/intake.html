@@ -9,7 +9,7 @@
 <div class="card">
   <div class="hd"><h2>Add a document</h2><span class="muted small">Badge scan, business card, email signature or web inquiry text. Extractor: <code>{{ provider }}</code></span></div>
   <div class="bd">
-    <form method="post" action="/ui/intake" style="display:grid;gap:8px">
+    <form method="post" action="/ui/intake" style="display:grid;gap:8px"><input type="hidden" name="csrf" value="{{ request.state.csrf }}">
       <div class="controls">
         <select name="doc_kind">{% for k in kinds %}<option value="{{ k }}">{{ k.replace('_', ' ') }}</option>{% endfor %}</select>
         <input type="text" name="name" placeholder="Name (optional), e.g. booth-scan-17" style="max-width:320px">
@@ -30,7 +30,7 @@
       <td>{{ r.id }}</td>
       <td>{{ r.name }}<br><span class="muted small">{{ r.doc_kind.replace('_', ' ') }} · {{ r.provider }}</span></td>
       <td class="small">
-        <form method="post" action="/ui/intake/{{ r.id }}/review" id="f{{ r.id }}">
+        <form method="post" action="/ui/intake/{{ r.id }}/review" id="f{{ r.id }}"><input type="hidden" name="csrf" value="{{ request.state.csrf }}">
         {% for f in ['first_name','last_name','company_name','job_title','email','phone'] %}
           <div style="display:flex;gap:6px;align-items:center;margin-bottom:3px">
             <span class="muted" style="width:90px">{{ f.replace('_', ' ') }}</span>

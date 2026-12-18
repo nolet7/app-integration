@@ -39,15 +39,15 @@ def smoke(settings: Settings, service_url: str) -> int:
     """Health, primary workflow, one failure path, and the auth check."""
     failures = []
     with httpx.Client(base_url=service_url, timeout=30) as c:
-        h = c.get("/health")
-        print("health:", h.status_code, h.json().get("status"))
+        h = c.get("/ready")
+        print("ready:", h.status_code, h.json().get("status"))
         if h.status_code != 200 or h.json().get("status") != "ok":
-            failures.append("health is not ok")
+            failures.append("service is not ready")
         unauth = c.post("/api/sync/run", json={"direction": "inbound"})
         print("auth check (expect 401):", unauth.status_code)
         if unauth.status_code != 401:
             failures.append("unauthenticated sync was not rejected")
-        hdr = {"X-API-Key": settings.api_key}
+        hdr = {"X-API-Key": (settings.admin_keys or [""])[0]}
         run = c.post("/api/sync/run", json={"direction": "both", "wait": True}, headers=hdr)
         print("primary workflow:", run.status_code, run.json().get("run", {}).get("status") if run.status_code == 200 else run.text)
         if run.status_code != 200 or run.json()["run"]["status"] not in ("success", "partial"):
@@ -70,6 +70,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--source", help="marketing export to use instead of MARKETING_SOURCE_PATH")
     sub.add_parser("reconcile")
     sub.add_parser("metrics")
+    sub.add_parser("hash-password")
+    er = sub.add_parser("erase")
+    er.add_argument("--email", required=True)
+    er.add_argument("--requested-by", required=True)
+    er.add_argument("--delete-in-crm", action="store_true")
+    sub.add_parser("retention")
+    sub.add_parser("migrate")
     it = sub.add_parser("intake")
     it.add_argument("--folder", default="sample_data/documents")
     sm = sub.add_parser("smoke")
@@ -93,6 +100,25 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(_engine(settings).reconcile(), indent=2))
     elif args.cmd == "metrics":
         print(json.dumps(compute_metrics(SyncStore(settings.db_target)), indent=2))
+    elif args.cmd == "hash-password":
+        import getpass
+        from app.security import hash_password
+        pw = getpass.getpass("Password: ")
+        if len(pw) < 12:
+            print("use at least 12 characters")
+            return 1
+        print(hash_password(pw))
+    elif args.cmd == "erase":
+        from app.privacy import erase
+        store = SyncStore(settings.db_target)
+        print(json.dumps(erase(store, args.email, args.requested_by,
+                               SalesforceAdapter(settings) if args.delete_in_crm else None), indent=2))
+    elif args.cmd == "retention":
+        from app.privacy import apply_retention
+        print(json.dumps(apply_retention(SyncStore(settings.db_target)), indent=2))
+    elif args.cmd == "migrate":
+        store = SyncStore(settings.db_target)
+        print(f"schema at version {store.schema_version()} ({store.dialect})")
     elif args.cmd == "intake":
         from app.ai.intake import IntakeService
         from app.ai.llm import get_provider

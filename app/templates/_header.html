@@ -1,7 +1,9 @@
 <header>
   <div class="brand">CRM Sync</div>
   <div class="sub">Marketing → Forcefield CRM → canonical store</div>
-  <a href="{{ crm_url }}" target="_blank" rel="noopener">Open CRM ↗</a>
+  {% set who = request.state.principal if request.state.principal is defined else none %}
+  {% if who %}<span class="sub" style="margin-left:auto">{{ who.name }} · {{ who.role }}</span>{% endif %}
+  <a href="{{ crm_url }}" target="_blank" rel="noopener" {% if who %}style="margin-left:16px"{% endif %}>Open CRM ↗</a>
 </header>
 <nav class="sub">
   <a href="/" class="{{ 'on' if page == 'sync' }}">Sync &amp; conflicts</a>

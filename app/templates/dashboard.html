@@ -35,12 +35,12 @@
 <div class="card">
   <div class="hd"><h2>Run a sync</h2><span class="muted small">Outbound pushes marketing leads to the CRM; inbound pulls CRM changes since the last checkpoint.</span></div>
   <div class="bd">
-    <form method="post" action="/ui/sync" class="controls">
+    <form method="post" action="/ui/sync" class="controls"><input type="hidden" name="csrf" value="{{ request.state.csrf }}">
       <select name="direction"><option value="both">Both directions</option><option value="outbound">Outbound only</option><option value="inbound">Inbound only</option></select>
       <select name="source_file">{% for e in exports %}<option {{ 'selected' if e == default_export }}>{{ e }}</option>{% endfor %}</select>
       <button class="primary">Run sync now</button>
     </form>
-    <form method="post" action="/ui/reconcile" class="controls" style="margin-top:8px">
+    <form method="post" action="/ui/reconcile" class="controls" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ request.state.csrf }}">
       <button>Reconcile with CRM</button>
       <span class="muted small">Compares every CRM record id and modstamp with the canonical store.</span>
     </form>
@@ -77,12 +77,12 @@
       <td>{{ c.field }}</td><td>{{ c.crm_value or '—' }}</td><td>{{ c.source_value or '—' }}</td><td class="muted">{{ c.last_pushed_value or '—' }}</td>
       <td>
         {% if c.field != '(record)' %}
-        <form method="post" action="/ui/conflicts/{{ c.id }}/resolve" style="display:flex;gap:6px">
+        <form method="post" action="/ui/conflicts/{{ c.id }}/resolve" style="display:flex;gap:6px"><input type="hidden" name="csrf" value="{{ request.state.csrf }}">
           <button class="small" name="resolution" value="keep_crm">Keep CRM</button>
           <button class="small" name="resolution" value="accept_source">Use marketing</button>
         </form>
         {% else %}
-        <form method="post" action="/ui/conflicts/{{ c.id }}/resolve"><button class="small" name="resolution" value="keep_crm">Acknowledge</button></form>
+        <form method="post" action="/ui/conflicts/{{ c.id }}/resolve"><input type="hidden" name="csrf" value="{{ request.state.csrf }}"><button class="small" name="resolution" value="keep_crm">Acknowledge</button></form>
         {% endif %}
       </td>
     </tr>

@@ -10,10 +10,12 @@ from __future__ import annotations
 import contextvars
 import json
 import logging
+import os
 import sys
 import uuid
 
 correlation_id: contextvars.ContextVar[str] = contextvars.ContextVar("correlation_id", default="-")
+trace_id: contextvars.ContextVar = contextvars.ContextVar("trace_id", default=None)
 
 
 def new_correlation_id() -> str:
@@ -28,7 +30,12 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "msg": record.getMessage(),
             "correlation_id": correlation_id.get(),
+            # Cloud Logging reads these: severity for filtering, trace to group a request's logs in Cloud Trace
+            "severity": record.levelname,
         }
+        project = os.environ.get("GOOGLE_CLOUD_PROJECT")
+        if trace_id.get() and project:
+            payload["logging.googleapis.com/trace"] = f"projects/{project}/traces/{trace_id.get()}"
         extra = getattr(record, "fields", None)
         if extra:
             payload.update(extra)

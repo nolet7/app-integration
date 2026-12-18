@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from app.security import hash_password
 from app.connectors.marketing import MarketingFileSource
 from app.connectors.salesforce import SalesforceAdapter
 from app.storage.db import SyncStore
@@ -56,6 +57,9 @@ def crm_token(crm_http):
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
 
+OPS_HASH = hash_password("test-api-key")      # operator "ops" (password reused from the old shared login)
+VIEWER_HASH = hash_password("viewer-pass")
+
 # Set TEST_DATABASE_URL=postgresql://... to run the whole suite against PostgreSQL.
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "")
 
@@ -75,7 +79,8 @@ def _fresh_postgres(url: str) -> str:
 def settings(tmp_path):
     return Settings(crm_base_url="http://testserver", crm_client_id=CLIENT_ID, crm_client_secret=CLIENT_SECRET,
                     db_path=str(tmp_path / "sync.db"),
-                    database_url=_fresh_postgres(TEST_DATABASE_URL) if TEST_DATABASE_URL else "", api_key="test-api-key",
+                    database_url=_fresh_postgres(TEST_DATABASE_URL) if TEST_DATABASE_URL else "",
+                    operator_users=f"ops:{OPS_HASH},viewer:{VIEWER_HASH}:viewer", api_key="test-api-key",
                     marketing_source_path=str(DAY1), max_attempts=6, query_batch_size=25)
 
 
@@ -105,3 +110,10 @@ def set_faults(crm_app, **kw):
 
 def crm_leads_with_external_id(crm_app) -> list[dict]:
     return [r for r in crm_app.state.store.all("Lead") if r.get("External_Id__c")]
+
+
+def ui_post(client, path: str, data: dict | None = None, auth=("ops", "test-api-key"), **kw):
+    """Dashboard POSTs need the CSRF token from a page load, as in a browser."""
+    client.get("/", auth=auth)
+    token = client.cookies.get("crm_sync_csrf")
+    return client.post(path, data={**(data or {}), "csrf": token}, auth=auth, **kw)

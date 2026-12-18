@@ -28,6 +28,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from app.redaction import redact
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS canonical_records (
     entity TEXT NOT NULL,
@@ -549,7 +551,7 @@ class SyncStore:
         return self._insert(
             "INSERT INTO rag_queries (asked_at, correlation_id, role, question, retrieved_ids, cited_ids, grounded, "
             "provider, latency_ms, input_tokens, output_tokens) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (utcnow(), f.get("correlation_id"), f["role"], f["question"][:1000], json.dumps(f["retrieved_ids"]),
+            (utcnow(), f.get("correlation_id"), f["role"], redact(f["question"])[:1000], json.dumps(f["retrieved_ids"]),
              json.dumps(f["cited_ids"]), int(f["grounded"]), f["provider"], f["latency_ms"],
              f.get("input_tokens", 0), f.get("output_tokens", 0)))
 

@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from tests.conftest import ui_post
 
 KEY = {"X-API-Key": "test-api-key"}
 
@@ -14,16 +15,26 @@ def api(settings, crm_http):
     return TestClient(create_app(settings, http_client=crm_http, sleep=lambda s: None))
 
 
-def test_health_checks_dependencies(api):
-    body = api.get("/health").json()
-    assert body["status"] == "ok"
-    assert body["checks"]["crm"]["ok"] and body["checks"]["database"]["ok"]
+def test_health_checks_dependencies(api, crm_app):
+    assert api.get("/health").json() == {"status": "ok"}
+    before = crm_app.state.api_calls
+    for _ in range(5):
+        api.get("/health")
+    assert crm_app.state.api_calls == before          # liveness never calls the CRM
+    body = api.get("/ready").json()
+    assert body == {"status": "ok", "checks": {"database": True, "crm": True, "auth_configured": True}}
+    api.get("/ready")
+    assert crm_app.state.api_calls == before + 1      # readiness is cached
+    detail = api.get("/api/health", headers=KEY).json()
+    assert detail["checks"]["database"]["schema_version"] >= 2
 
 
-def test_health_reports_degraded_crm(api, crm_app):
+def test_health_reports_degraded_crm(settings, crm_http, crm_app):
     crm_app.state.faults.update(server_error=1.0)
-    body = api.get("/health").json()
-    assert body["status"] == "degraded" and body["checks"]["crm"]["ok"] is False
+    c = TestClient(create_app(settings, http_client=crm_http, sleep=lambda s: None))
+    r = c.get("/ready")
+    assert r.status_code == 503 and r.json()["checks"]["crm"] is False
+    assert "detail" not in str(r.json())               # no internals on an unauthenticated endpoint
 
 
 def test_api_requires_key(api):
@@ -76,11 +87,11 @@ def test_dashboard_requires_operator_login(api):
 
 def test_dashboard_actions(api):
     auth = ("ops", "test-api-key")
-    r = api.post("/ui/sync", data={"direction": "both", "source_file": "marketing_leads_day1.json"},
-                 auth=auth, follow_redirects=False)
+    r = ui_post(api, "/ui/sync", {"direction": "both", "source_file": "marketing_leads_day1.json"},
+                auth=auth, follow_redirects=False)
     assert r.status_code == 303 and "started" in r.headers["location"]
     assert "%23" in r.headers["location"]  # "Run #n" survives the redirect (regression)
-    r = api.post("/ui/reconcile", auth=auth, follow_redirects=False)
+    r = ui_post(api, "/ui/reconcile", auth=auth, follow_redirects=False)
     assert "Reconciled" in r.headers["location"]
 
 

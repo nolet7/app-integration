@@ -13,13 +13,13 @@ import re
 import secrets
 from urllib.parse import quote
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
@@ -33,7 +33,10 @@ from app.config import Settings
 from app.connectors.marketing import MarketingFileSource
 from app.connectors.salesforce import SalesforceAdapter
 from app.models.canonical import Entity
-from app.observability import configure_logging, correlation_id, new_correlation_id
+from app.observability import configure_logging, correlation_id, new_correlation_id, trace_id
+from app.privacy import apply_retention, erase
+from app.security import (CSRF_COOKIE, SECURITY_HEADERS, OperatorAuth, RateLimiter, client_key,
+                          verify_csrf)
 from app.storage.db import SyncStore
 from app.sync.engine import RunInProgress, SyncEngine
 from app.sync.metrics import compute_metrics, run_metrics
@@ -61,6 +64,12 @@ class DocumentRequest(BaseModel):
 class ReviewRequest(BaseModel):
     decision: str  # accept | reject
     contact: Optional[dict] = None
+
+
+class EraseRequest(BaseModel):
+    email: str
+    delete_in_crm: bool = False
+    requested_by: str = "api"
 
 
 class AskRequest(BaseModel):
@@ -125,52 +134,105 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
         return store.get_run(run_id)
 
     # ---------------------------------------------------------------- auth
+    operator_auth = OperatorAuth(settings)
+    api_limiter = RateLimiter(settings.api_rate_per_minute)
+    assistant_limiter = RateLimiter(settings.assistant_rate_per_minute)
+
     def require_api_key(request: Request) -> None:
-        if not settings.api_key:
-            raise HTTPException(503, "SYNC_API_KEY is not configured; protected endpoints are disabled")
-        supplied = request.headers.get("X-API-Key", "")
-        if not secrets.compare_digest(supplied, settings.api_key):
+        if not settings.admin_keys:
+            raise HTTPException(503, "SYNC_API_KEY(S) not configured; protected endpoints are disabled")
+        if settings.role_for_key(request.headers.get("X-API-Key", "")) != "admin":
             raise HTTPException(401, "missing or invalid X-API-Key")
 
     def assistant_role(request: Request) -> str:
         role = settings.role_for_key(request.headers.get("X-API-Key", ""))
         if role is None or role not in ROLES:
             raise HTTPException(401, "missing or invalid X-API-Key")
+        wait = assistant_limiter.check(client_key(request))
+        if wait is not None:
+            raise HTTPException(429, "rate limit exceeded", headers={"Retry-After": str(int(wait) + 1)})
         return role
 
-    basic = HTTPBasic(realm="CRM Sync operator")
+    def require_operator(request: Request) -> str:
+        principal = operator_auth.authenticate(request)
+        request.state.principal = principal
+        return principal.name
 
-    def require_operator(creds: HTTPBasicCredentials = Depends(basic)) -> str:
-        if not settings.api_key or not secrets.compare_digest(creds.password, settings.api_key):
-            raise HTTPException(401, "invalid operator credentials", headers={"WWW-Authenticate": "Basic"})
-        return creds.username
+    async def require_operator_write(request: Request) -> str:
+        """Operator role + CSRF token: every state-changing dashboard action."""
+        principal = operator_auth.authenticate(request)
+        if principal.role != "operator":
+            raise HTTPException(403, "read-only access: ask an operator to make this change")
+        await verify_csrf(request)
+        request.state.principal = principal
+        return principal.name
 
     @app.middleware("http")
     async def correlation(request: Request, call_next):
         cid = request.headers.get("X-Correlation-ID") or new_correlation_id()
+        trace = request.headers.get("X-Cloud-Trace-Context", "").split("/")[0]
         token = correlation_id.set(cid)
+        trace_token = trace_id.set(trace or None)
+        # CSRF token for this browser session: rendered into forms, checked on POST
+        request.state.csrf = request.cookies.get(CSRF_COOKIE) or secrets.token_urlsafe(32)
         try:
-            response = await call_next(request)
+            if request.url.path.startswith("/api/"):
+                wait = api_limiter.check(client_key(request))
+                if wait is not None:
+                    response = JSONResponse(status_code=429, content={"detail": "rate limit exceeded"},
+                                            headers={"Retry-After": str(int(wait) + 1)})
+                else:
+                    response = await call_next(request)
+            else:
+                response = await call_next(request)
         finally:
             correlation_id.reset(token)
+            trace_id.reset(trace_token)
         response.headers["X-Correlation-ID"] = cid
+        for k, v in SECURITY_HEADERS.items():
+            response.headers.setdefault(k, v)
+        if request.headers.get("X-Forwarded-Proto", request.url.scheme) == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if CSRF_COOKIE not in request.cookies and "text/html" in response.headers.get("content-type", ""):
+            response.set_cookie(CSRF_COOKIE, request.state.csrf, httponly=True, samesite="strict",
+                                secure=request.headers.get("X-Forwarded-Proto", request.url.scheme) == "https")
         return response
 
     # -------------------------------------------------------------- health
-    @app.get("/health")
-    def health():
+    ready_cache: dict = {"at": 0.0, "body": None}
+
+    def dependency_checks() -> dict:
         checks = {}
         try:
-            checks["database"] = {"ok": store.ping()}
+            checks["database"] = {"ok": store.ping(), "schema_version": store.schema_version()}
         except Exception as exc:
-            checks["database"] = {"ok": False, "detail": str(exc)}
+            checks["database"] = {"ok": False, "detail": type(exc).__name__}
         h = crm.health_check()
         checks["crm"] = {"ok": h.ok, "detail": h.detail, "latency_ms": round(h.latency_ms, 1)}
-        s = MarketingFileSource(settings.marketing_source_path).health_check()
-        checks["marketing_source"] = {"ok": s.ok, "detail": s.detail}
-        checks["auth_configured"] = {"ok": bool(settings.api_key)}
-        ok = all(c["ok"] for c in checks.values())
-        return {"status": "ok" if ok else "degraded", "checks": checks}
+        checks["auth_configured"] = {"ok": bool(settings.admin_keys) and (
+            settings.operator_auth == "iap" or bool(settings.operator_users))}
+        return checks
+
+    @app.get("/health")
+    def health():
+        """Liveness: the process is up. No dependency calls, so it cannot burn CRM API quota."""
+        return {"status": "ok"}
+
+    @app.get("/ready")
+    def ready():
+        """Readiness: dependencies checked at most once a minute; statuses only, no internal details."""
+        if ready_cache["body"] is None or time.time() - ready_cache["at"] > 60:
+            checks = dependency_checks()
+            ok = all(c["ok"] for c in checks.values())
+            ready_cache.update(at=time.time(), body={"status": "ok" if ok else "degraded",
+                                                     "checks": {k: v["ok"] for k, v in checks.items()}})
+        body = ready_cache["body"]
+        return JSONResponse(status_code=200 if body["status"] == "ok" else 503, content=body)
+
+    @app.get("/api/health", dependencies=[Depends(require_api_key)])
+    def health_detail():
+        checks = dependency_checks()
+        return {"status": "ok" if all(c["ok"] for c in checks.values()) else "degraded", "checks": checks}
 
     # ----------------------------------------------------------------- API
     api = [Depends(require_api_key)]
@@ -230,6 +292,18 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
     @app.get("/api/records/{entity}", dependencies=api)
     def api_records(entity: Entity, limit: int = 50):
         return store.list_canonical(entity.value, min(limit, 500))
+
+    # ------------------------------------------------------------- privacy
+    @app.post("/api/privacy/erase", dependencies=api)
+    def api_erase(body: EraseRequest):
+        try:
+            return erase(store, body.email, body.requested_by, crm if body.delete_in_crm else None)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+
+    @app.post("/api/privacy/retention", dependencies=api)
+    def api_retention():
+        return apply_retention(store)
 
     # ------------------------------------------------ stage 2: document intake
     @app.post("/api/intake/documents", dependencies=api)
@@ -318,7 +392,7 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
             "run": run, "m": run_metrics(run), "exceptions": store.list_exceptions(200, run_id)})
 
     @app.post("/ui/sync")
-    async def ui_sync(request: Request, _user: str = Depends(require_operator)):
+    async def ui_sync(request: Request, _user: str = Depends(require_operator_write)):
         form = await request.form()
         try:
             run = run_sync(str(form.get("direction", "both")), form.get("source_file") or None, "operator",
@@ -329,13 +403,13 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
         return RedirectResponse(f"/?flash={quote(flash)}", status_code=303)
 
     @app.post("/ui/reconcile")
-    def ui_reconcile(_user: str = Depends(require_operator)):
+    def ui_reconcile(_user: str = Depends(require_operator_write)):
         r = SyncEngine(store, crm).reconcile()
         flash = f"Reconciled {r['matched']}/{r['total']} records"
         return RedirectResponse(f"/?flash={quote(flash)}", status_code=303)
 
     @app.post("/ui/conflicts/{conflict_id}/resolve")
-    async def ui_resolve(request: Request, conflict_id: int, _user: str = Depends(require_operator)):
+    async def ui_resolve(request: Request, conflict_id: int, _user: str = Depends(require_operator_write)):
         form = await request.form()
         try:
             SyncEngine(store, crm).resolve_conflict(conflict_id, str(form.get("resolution")))
@@ -346,6 +420,7 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
 
     def page_ctx(request: Request, **kw) -> dict:
         return {"crm_url": settings.crm_base_url, "provider": provider_label,
+                "principal": getattr(request.state, "principal", None),
                 "flash": request.query_params.get("flash"), **kw}
 
     @app.get("/ui/intake", response_class=HTMLResponse)
@@ -355,7 +430,7 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
             recent=store.list_intake(limit=25)))
 
     @app.post("/ui/intake")
-    async def ui_intake_add(request: Request, user: str = Depends(require_operator)):
+    async def ui_intake_add(request: Request, user: str = Depends(require_operator_write)):
         form = await request.form()
         try:
             r = intake.process(str(form.get("name") or "pasted-document"), str(form.get("doc_kind")),
@@ -366,7 +441,7 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
         return RedirectResponse(f"/ui/intake?flash={quote(flash)}", status_code=303)
 
     @app.post("/ui/intake/{intake_id}/review")
-    async def ui_intake_review(request: Request, intake_id: int, user: str = Depends(require_operator)):
+    async def ui_intake_review(request: Request, intake_id: int, user: str = Depends(require_operator_write)):
         form = await request.form()
         edits = {k: (str(form.get(k)).strip() or None) for k in
                  ("first_name", "last_name", "company_name", "job_title", "email", "phone") if k in form}
@@ -385,6 +460,7 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
 
     @app.post("/ui/assistant", response_class=HTMLResponse)
     async def ui_ask(request: Request, _user: str = Depends(require_operator)):
+        await verify_csrf(request)  # viewers may ask questions; asking changes nothing but the audit log
         form = await request.form()
         question, role = str(form.get("question") or ""), str(form.get("role") or "admin")
         try:
@@ -404,12 +480,12 @@ def create_app(settings: Settings | None = None, *, http_client: httpx.Client | 
             open_count=store.open_conflict_count()))
 
     @app.post("/ui/agent/triage")
-    def ui_triage(_user: str = Depends(require_operator)):
+    def ui_triage(_user: str = Depends(require_operator_write)):
         n = len(agent().triage_open())
         return RedirectResponse(f"/ui/agent?flash={quote(str(n) + ' proposal(s) created')}", status_code=303)
 
     @app.post("/ui/agent/proposals/{proposal_id}/{action}")
-    def ui_decide(proposal_id: int, action: str, user: str = Depends(require_operator)):
+    def ui_decide(proposal_id: int, action: str, user: str = Depends(require_operator_write)):
         try:
             if action == "approve":
                 agent().approve(proposal_id, user, SyncEngine(store, crm))

@@ -8,7 +8,7 @@
 <div class="card">
   <div class="hd"><h2>Ask the CRM</h2><span class="muted small">Answers come only from synced records the chosen role may see, with citations. Generator: <code>{{ provider }}</code></span></div>
   <div class="bd">
-    <form method="post" action="/ui/assistant" style="display:grid;gap:8px">
+    <form method="post" action="/ui/assistant" style="display:grid;gap:8px"><input type="hidden" name="csrf" value="{{ request.state.csrf }}">
       <input type="text" name="question" value="{{ question or '' }}" placeholder="e.g. Which opportunities are in negotiation and how much are they worth?" required>
       <div class="controls">
         <label class="small muted">View as role</label>
