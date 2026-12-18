@@ -434,7 +434,7 @@ class SyncStore:
         cols = ["attempted", "succeeded", "failed", "skipped", "deduplicated", "rejected", "conflicts",
                 "requests", "retries"]
         self._exec(
-            f"UPDATE sync_runs SET status = ?, finished_at = ?, duration_ms = ?, "  # nosec B608: constant columns
+            f"UPDATE sync_runs SET status = ?, finished_at = ?, duration_ms = ?, "  # nosec B608
             f"{', '.join(c + ' = ?' for c in cols)}, details = ? WHERE id = ?",
             (status, utcnow(), duration_ms, *[int(counters.get(c, 0)) for c in cols],
              json.dumps(details, default=str), run_id))

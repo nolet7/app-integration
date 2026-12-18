@@ -29,6 +29,8 @@ from app.observability import correlation_id, get_logger, log
 SOBJECT = {Entity.account: "Account", Entity.lead: "Lead", Entity.opportunity: "Opportunity"}
 EXTERNAL_ID_FIELD = "External_Id__c"
 RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
+# SOQL is built with f-strings (`# nosec B608`): object and field names come from our constants or the
+# CRM's describe call, values are escaped with _quote(), and stored checkpoints are validated (SF_DATETIME).
 SF_DATETIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?(Z|[+-]\d{2}:?\d{2})")
 logger = get_logger("connector.salesforce")
 
@@ -234,7 +236,7 @@ class SalesforceAdapter(CRMAdapter):
         fields = ", ".join(self.describe_fields(entity))
         for i in range(0, len(external_ids), 100):
             chunk = external_ids[i:i + 100]
-            soql = (f"SELECT {fields} FROM {SOBJECT[entity]} WHERE {EXTERNAL_ID_FIELD} IN "  # nosec B608: values _quote()d
+            soql = (f"SELECT {fields} FROM {SOBJECT[entity]} WHERE {EXTERNAL_ID_FIELD} IN "  # nosec B608
                     f"({', '.join(self._quote(x) for x in chunk)})")
             for r in self._query(soql):
                 out[r[EXTERNAL_ID_FIELD]] = r
@@ -287,7 +289,7 @@ class SalesforceAdapter(CRMAdapter):
 
     def fetch_changes(self, entity: Entity, since: Optional[str]) -> Iterator[dict]:
         obj = SOBJECT[entity]
-        soql = f"SELECT {', '.join(self.describe_fields(entity))} FROM {obj}"  # nosec B608: names from describe
+        soql = f"SELECT {', '.join(self.describe_fields(entity))} FROM {obj}"  # nosec B608
         if since:
             if not SF_DATETIME.fullmatch(since):  # the checkpoint came from CRM data: never interpolate it unchecked
                 raise ConnectorError(f"refusing malformed checkpoint {since[:40]!r}", error_code="BAD_CHECKPOINT")

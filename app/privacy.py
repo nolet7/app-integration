@@ -97,7 +97,7 @@ def apply_retention(store: SyncStore, days: Optional[dict[str, int]] = None,
         extra += " AND status <> 'pending'" if table == "agent_proposals" else ""
         if table not in TIME_COLUMN:
             raise ValueError(f"unknown table {table}")
-        out[table] = store._exec(f"DELETE FROM {table} WHERE {TIME_COLUMN[table]} < ?{extra}",  # nosec B608: allow-listed
+        out[table] = store._exec(f"DELETE FROM {table} WHERE {TIME_COLUMN[table]} < ?{extra}",  # nosec B608
                                  (cutoff,))
     log(logger, 20, "retention applied", **out)
     return out
