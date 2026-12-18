@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Run #{{ run.id }} · CRM Sync</title>
+<style>
+  body { margin:0; font:14px/1.5 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:#f6f7f9; color:#1d2433; }
+  header { background:#111827; color:#fff; padding:12px 24px; } header a { color:#c7d2fe; }
+  main { max-width:1100px; margin:0 auto; padding:20px 24px; }
+  .card { background:#fff; border:1px solid #e4e7ec; border-radius:10px; margin-bottom:16px; overflow:hidden; }
+  .card h2 { font-size:15px; margin:0; padding:12px 16px; border-bottom:1px solid #e4e7ec; }
+  table { width:100%; border-collapse:collapse; } td,th { padding:7px 14px; border-bottom:1px solid #f0f2f5; text-align:left; vertical-align:top; }
+  th { font-size:11px; text-transform:uppercase; color:#667085; background:#fafbfc; }
+  pre { margin:0; padding:14px 16px; font-size:12px; overflow:auto; background:#fafbfc; }
+  code { font-size:12px; background:#f2f4f7; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<header><a href="/">← CRM Sync</a> &nbsp; Run #{{ run.id }} · {{ run.status }} · correlation id <code>{{ run.correlation_id }}</code></header>
+<main>
+<div class="card"><h2>Metrics</h2>
+  <table>{% for k, v in m.items() %}<tr><th>{{ k.replace('_', ' ') }}</th><td>{{ v if v is not none else '—' }}</td></tr>{% endfor %}</table></div>
+<div class="card"><h2>Per-entity detail</h2><pre>{{ run.details | tojson(indent=2) }}</pre></div>
+<div class="card"><h2>Exceptions ({{ exceptions | length }})</h2>
+  <table><tr><th>Stage</th><th>Entity</th><th>Record</th><th>Code</th><th>Message</th></tr>
+  {% for e in exceptions %}<tr><td>{{ e.stage }}</td><td>{{ e.entity }}</td><td><code>{{ e.record_ref or '—' }}</code></td><td>{{ e.error_code }}</td><td>{{ e.message }}</td></tr>
+  {% else %}<tr><td colspan="5">None.</td></tr>{% endfor %}</table></div>
+</main>
+</body>
+</html>

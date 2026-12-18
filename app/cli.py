@@ -1,0 +1,88 @@
+"""Command-line entry points (repeatable operations; no manual database edits).
+
+    python -m app.cli init-db
+    python -m app.cli sync --direction both [--source sample_data/marketing_leads_day2.json]
+    python -m app.cli reconcile
+    python -m app.cli metrics
+    python -m app.cli smoke            # post-deploy smoke test against running services
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+import httpx
+
+from app.config import Settings
+from app.connectors.marketing import MarketingFileSource
+from app.connectors.salesforce import SalesforceAdapter
+from app.observability import configure_logging
+from app.storage.db import SyncStore
+from app.sync.engine import SyncEngine
+from app.sync.metrics import compute_metrics, run_metrics
+
+
+def _engine(settings: Settings, source: str | None = None) -> SyncEngine:
+    return SyncEngine(SyncStore(settings.db_path), SalesforceAdapter(settings),
+                      MarketingFileSource(source or settings.marketing_source_path))
+
+
+def smoke(settings: Settings, service_url: str) -> int:
+    """Health, primary workflow, one failure path, and the auth check."""
+    failures = []
+    with httpx.Client(base_url=service_url, timeout=30) as c:
+        h = c.get("/health")
+        print("health:", h.status_code, h.json().get("status"))
+        if h.status_code != 200 or h.json().get("status") != "ok":
+            failures.append("health is not ok")
+        unauth = c.post("/api/sync/run", json={"direction": "inbound"})
+        print("auth check (expect 401):", unauth.status_code)
+        if unauth.status_code != 401:
+            failures.append("unauthenticated sync was not rejected")
+        hdr = {"X-API-Key": settings.api_key}
+        run = c.post("/api/sync/run", json={"direction": "both"}, headers=hdr)
+        print("primary workflow:", run.status_code, run.json().get("run", {}).get("status") if run.status_code == 200 else run.text)
+        if run.status_code != 200 or run.json()["run"]["status"] not in ("success", "partial"):
+            failures.append("sync run failed")
+        bad = c.post("/api/sync/run", json={"direction": "sideways"}, headers=hdr)
+        print("failure path (expect 400):", bad.status_code)
+        if bad.status_code != 400:
+            failures.append("invalid input was not rejected")
+    print("SMOKE", "FAILED: " + "; ".join(failures) if failures else "PASSED")
+    return 1 if failures else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    configure_logging("WARNING")
+    ap = argparse.ArgumentParser(prog="python -m app.cli")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init-db")
+    s = sub.add_parser("sync")
+    s.add_argument("--direction", default="both", choices=["inbound", "outbound", "both"])
+    s.add_argument("--source", help="marketing export to use instead of MARKETING_SOURCE_PATH")
+    sub.add_parser("reconcile")
+    sub.add_parser("metrics")
+    sm = sub.add_parser("smoke")
+    sm.add_argument("--url", default="http://localhost:8000")
+    args = ap.parse_args(argv)
+    settings = Settings.from_env()
+
+    if args.cmd == "init-db":
+        SyncStore(settings.db_path)
+        print(f"schema ready: {settings.db_path}")
+    elif args.cmd == "sync":
+        run = _engine(settings, args.source).run(args.direction, trigger="cli")
+        print(json.dumps({"run_id": run["id"], "status": run["status"], **run_metrics(run)}, indent=2))
+        return 0 if run["status"] in ("success", "partial") else 1
+    elif args.cmd == "reconcile":
+        print(json.dumps(_engine(settings).reconcile(), indent=2))
+    elif args.cmd == "metrics":
+        print(json.dumps(compute_metrics(SyncStore(settings.db_path)), indent=2))
+    elif args.cmd == "smoke":
+        return smoke(settings, args.url)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
