@@ -45,7 +45,7 @@ def test_index_is_built_once_per_data_version(synced, engine, crm_app, clock):
     assert a.index_for("admin") is first
     clock.now = clock.now.replace(hour=15)
     s = crm_app.state.store
-    s.update("Account", s.all("Account")[0]["Id"], {"Phone": "+1 555 0000"})
+    s.update("Account", s.all("Account")[0]["Id"], {"Phone": "+1 555 0000"})  # every seeded phone differs
     engine.run("inbound")
     assert a.index_for("admin") is not first
 
@@ -92,7 +92,8 @@ def test_embeddings_are_cached_and_only_changes_reembedded(synced, engine, crm_a
     assert emb.calls == first
     clock.now = clock.now.replace(hour=16)
     s = crm_app.state.store
-    s.update("Account", s.all("Account")[0]["Id"], {"Industry": "Energy"})
+    acct = s.all("Account")[0]
+    s.update("Account", acct["Id"], {"Industry": "Utilities" if acct["Industry"] != "Utilities" else "Energy"})
     engine.run("inbound")
     Assistant(synced, embedder=emb).index_for("admin")
     assert emb.calls == first + 1

@@ -100,7 +100,7 @@ def test_deletes_and_merges_reach_the_canonical_store(engine, crm_app, store, cl
     clock.now = clock.now.replace(hour=12)
     acct = s.all("Account")[0]
     s.delete("Account", acct["Id"])
-    master = s.all("Lead")[0]                     # a rep's lead with no external id
+    master = next(r for r in s.all("Lead") if not r["External_Id__c"])   # a rep's lead with no external id
     loser = lead(crm_app, "MKT-1005")             # a marketing lead, merged into the rep's lead
     s.merge("Lead", master["Id"], loser["Id"])
     run = engine.run("both")
