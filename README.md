@@ -5,7 +5,9 @@ A Forward Deployed Engineering portfolio project that synchronises leads, accoun
 It ships two applications:
 
 - **Forcefield CRM** (`salesforce_clone/`): a working Salesforce-style CRM built first, as the system of record. It has a Lightning-style web UI (leads, accounts, opportunities, pipeline, lead conversion) and a REST API that follows Salesforce conventions (OAuth client credentials, `/services/data/v59.0/sobjects`, SOQL with `nextRecordsUrl` pagination, upsert by external id, `REQUEST_LIMIT_EXCEEDED`, the list-of-errors JSON shape), plus fault injection.
-- **CRM Sync Service** (`app/`): the integration. Adapters, canonical model, field mapping, retries with backoff, idempotent writes, incremental checkpoints, conflict review, reconciliation, metrics and an operator dashboard.
+- **CRM Sync Service** (`app/`): the integration. Adapters, canonical model, field mapping, retries with backoff, idempotent writes, incremental checkpoints, conflict review, reconciliation, metrics and an operator dashboard. On the `fde` branch it also has three AI features: document intake, an "Ask the CRM" assistant and a conflict-triage agent.
+
+**The full 7-stage FDE workflow** (discovery → prototyping → integration → RAG → agents → evals → Google Cloud deployment) is mapped stage by stage in [`docs/fde-workflow.md`](docs/fde-workflow.md). To deploy the pilot on Google Cloud, follow [`docs/gcp-pilot.md`](docs/gcp-pilot.md).
 
 ![Sync dashboard after a day-2 run with two conflicts waiting for review](screenshots/03-conflict-review.png)
 
@@ -57,6 +59,11 @@ More diagrams (outbound sequence with a lost response, the conflict rule, deploy
 - Unmapped fields and values are logged, not dropped.
 - Reconciliation compares every CRM id and modstamp with the canonical store.
 
+**AI features (stages 2, 4, 5)**: offline rules by default, Gemini on Vertex AI with `LLM_PROVIDER=vertex`
+- *Document intake*: badge scans, business cards, email signatures and web inquiries become leads. Each field gets a confidence score, and every value must appear in the document (a grounding check against hallucination). Uncertain extractions and possible duplicates go to a review queue; accepted ones flow through the normal sync.
+- *Ask the CRM*: plain-language questions over synced records, with citations. Role-based access is applied before retrieval (admin, sales, marketing: leads only, analyst: no email or phone). Invented citations are dropped, unanswerable questions are refused, and every question is audit-logged.
+- *Conflict-triage agent*: read-only tools plus memory of past operator decisions produce a proposal with rationale and evidence. Only an operator approval executes it.
+
 **Forcefield CRM**
 - Home dashboard (pipeline by stage, weighted pipeline, win rate), list views with search and sort, record pages with stage path, create/edit with server-side validation, related lists, global search, lead conversion.
 - Setup page: connected-app details, session revocation, fault injection (rate limit, 503, commit-then-fail, latency) and an API log with correlation ids.
@@ -71,6 +78,10 @@ More diagrams (outbound sequence with a lost response, the conflict rule, deploy
 | Forcefield CRM home (system of record) | Day-1 sync under injected faults: all retries recovered |
 | ![CRM setup and API log](screenshots/04-crm-setup-api-log.png) | ![Run detail](screenshots/05-run-detail.png) |
 | Fault injection and API log with correlation ids | Per-run evidence: counters, per-entity detail, exceptions |
+| ![Document intake](screenshots/07-document-intake.png) | ![Ask the CRM](screenshots/08-ask-the-crm.png) |
+| Stage 2: documents become leads; uncertain ones wait for review | Stage 4: grounded answers with citations, per-role access, audit log |
+| ![Conflict agent](screenshots/09-conflict-agent.png) | |
+| Stage 5: agent proposals with evidence, approved by a person | |
 
 Regenerate screenshots with `python scripts/capture_screenshots.py` (needs Playwright).
 
@@ -93,6 +104,8 @@ uvicorn salesforce_clone.main:app --port 8001     # CRM: http://localhost:8001
 python -m app.cli init-db
 uvicorn app.main:app --port 8000                  # dashboard: http://localhost:8000 (password = SYNC_API_KEY)
 ```
+
+Optional AI with Gemini on Vertex AI: set `LLM_PROVIDER=vertex`, `GOOGLE_CLOUD_PROJECT`, `VERTEX_MODEL`, and `GOOGLE_OAUTH_ACCESS_TOKEN=$(gcloud auth print-access-token)`.
 
 Or with Docker:
 
@@ -120,8 +133,10 @@ CLI: `python -m app.cli sync --direction both --source sample_data/marketing_lea
 ## Tests
 
 ```bash
-pytest -q                 # 56 tests, no network, no credentials
-python -m evals.replay    # replay harness with quality gates (also runs in CI)
+pytest -q                 # 81 tests, no network, no credentials
+TEST_DATABASE_URL=postgresql://... pytest -q   # the same suite on PostgreSQL (CI does both)
+python -m evals.replay    # sync replay harness with quality gates
+python -m evals.ai_evals  # AI gates: extraction, assistant, agent (add LLM_PROVIDER=vertex to test Gemini)
 ```
 
 | Checklist item | Tests |
@@ -147,6 +162,8 @@ Contract tests (`tests/test_connector_contract.py`) replay recorded CRM response
 | flaky 30% | throttling + 503s + lost responses | 100% | 100% | 26.5% | 2, no false positives | 0 | 0 |
 | lost writes | 30% of writes commit but return 503 | 100% | 100% | 20.1% | 2, no false positives | 0 | 0 |
 
+AI evaluation results (offline reasoner, synthetic data): [`evals/ai_results.md`](evals/ai_results.md). Extraction field precision and recall 100% on 13 documents, with 0 hallucinated values and the prompt injection ignored. Assistant hit rate 100%, citations always valid, unanswerable questions refused, 0 access-control or personal-data leaks. Agent agreement 4/4 with the documented operator policy, and 0 writes without approval. Rerun with `LLM_PROVIDER=vertex` before turning the AI features on for real users.
+
 Baseline vs target (baselines are assumptions from synthetic discovery interviews): see [`docs/01-discovery.md#success-metrics`](docs/01-discovery.md#success-metrics). An unchanged re-run makes zero write calls, so steady-state API usage scales with change volume, not data volume.
 
 ## Security
@@ -169,22 +186,25 @@ Demo-grade parts and the production plan: [`docs/production.md`](docs/production
 - **SQLite.** Zero-setup demo; the storage layer is isolated for PostgreSQL.
 - **Inclusive checkpoint.** Re-reads a few records every run, in exchange for never missing one.
 
-## FDE workflow and future work
+## FDE workflow and Google Cloud pilot
 
-How the seven FDE stages map onto this repo, and the planned AI increments (document-to-lead extraction, pipeline Q&A with access control, a conflict-triage agent with human approval): [`docs/fde-workflow.md`](docs/fde-workflow.md).
+- How all seven FDE stages map onto this repo, and why the first version stopped short: [`docs/fde-workflow.md`](docs/fde-workflow.md)
+- Deploying the pilot on Google Cloud (Cloud Run, Cloud SQL, Secret Manager, Vertex AI, Cloud Scheduler, Cloud Build): [`docs/gcp-pilot.md`](docs/gcp-pilot.md) and [`deploy/gcp/`](deploy/gcp)
 
 ## Repository layout
 
 ```text
 salesforce_clone/   Forcefield CRM: schema, store, SOQL, faults, REST API, web UI
 app/
+  ai/              stage 2 intake, stage 4 assistant, stage 5 agent, LLM providers
   auth/ connectors/ models/ storage/ sync/   sync service by concern
   main.py          FastAPI app and dashboard
   cli.py           init-db, sync, reconcile, metrics, smoke
 tests/              unit, contract, integration, API, regression
 mocks/recorded/     recorded CRM responses for contract tests
-evals/              replay harness, results, baseline
-sample_data/        synthetic marketing exports (day 1, day 2)
+evals/              sync replay harness and AI evals, results, baseline
+deploy/gcp/         Google Cloud pilot scripts (bootstrap → database → secrets → build → deploy → scheduler → smoke)
+sample_data/        synthetic marketing exports (day 1, day 2) and labelled intake documents
 scripts/            sample-data generator, fixture recorder, screenshot capture
 docs/               discovery, architecture, demo script, production plan, postmortem
 screenshots/

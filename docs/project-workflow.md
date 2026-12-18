@@ -197,6 +197,18 @@ The dashboard (`/`) answers the operator's daily questions on one screen:
 
 ---
 
+### Requests 6–8 (fde branch): the AI features
+
+| Request | Flow | Safety rails |
+|---|---|---|
+| "Here's a stack of badge scans from the trade show" | `POST /api/intake/documents` or the *Document intake* page → extract fields with confidence → ground every value in the text → validate → **accepted** (pushed on the next sync) or **needs review** | Missing or uncertain fields, values not found in the document, and possible duplicates of existing leads all go to review; a document is never processed twice |
+| "Which deals are in negotiation and how big are they?" | `POST /api/assistant/ask` → role from the caller's key → index only what that role may see → BM25 retrieval → answer with `[id]` citations → audit log | No relevant records means a refusal; invented citations are dropped; marketing never sees accounts; analysts never see email or phone |
+| "Help me clear the conflict queue" | `POST /api/agent/triage` → per conflict: `get_conflict`, `get_crm_record`, `get_source_record`, `get_past_decisions` → propose keep/use with confidence and rationale → operator approves or rejects | Tools are read-only; the only write is the existing resolve step, run on approval; invalid model output falls back to the policy reasoner |
+
+All three use Gemini on Vertex AI when `LLM_PROVIDER=vertex`, and deterministic rules otherwise. See [`fde-workflow.md`](fde-workflow.md) for how they map to the seven FDE stages, and [`gcp-pilot.md`](gcp-pilot.md) for the Google Cloud deployment.
+
+---
+
 ## Part 2: How the FDE approach solved the problems
 
 An FDE does not start from the technology. They start from the customer's workflow, find where it breaks, and ship the smallest system that fixes it, with proof. This project followed the seven-stage workflow (see [`fde-workflow.md`](fde-workflow.md)).

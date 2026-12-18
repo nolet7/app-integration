@@ -98,6 +98,21 @@ def main() -> None:
             page.goto(sync + "/ui/runs/1")
             page.screenshot(path=str(OUT / "05-run-detail.png"), full_page=True)
 
+            # AI features (fde branch)
+            for doc in sorted((ROOT / "sample_data" / "documents").glob("*.txt")):
+                api.post("/api/intake/documents", json={"doc_kind": doc.stem.split("__")[0], "name": doc.name,
+                                                        "text": doc.read_text()})
+            page.goto(sync + "/ui/intake")
+            page.screenshot(path=str(OUT / "07-document-intake.png"), full_page=True)
+            page.goto(sync + "/ui/assistant")
+            page.fill("input[name=question]", "Which opportunities are in the Negotiation/Review stage?")
+            page.select_option("select[name=role]", "sales")
+            page.click("button:has-text('Ask')")
+            page.screenshot(path=str(OUT / "08-ask-the-crm.png"), full_page=True)
+            page.goto(sync + "/ui/agent")
+            page.click("button:has-text('Triage')")
+            page.screenshot(path=str(OUT / "09-conflict-agent.png"), full_page=True)
+
             page.goto(crm + "/lightning/o/Lead/list?q=MKT-")
             page.screenshot(path=str(OUT / "06-crm-synced-leads.png"), full_page=False)
             browser.close()

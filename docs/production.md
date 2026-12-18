@@ -8,10 +8,10 @@ The portfolio version is honest about being demo-grade in these places.
 |---|---|---|
 | CRM | Forcefield clone | Real Salesforce sandbox, then production org. Re-record `mocks/recorded/` against the sandbox and rerun the contract tests first. |
 | CRM auth | OAuth client credentials, secret in env | Salesforce JWT bearer flow with a certificate in a secrets manager (Vault, AWS Secrets Manager); a dedicated integration user with a least-privilege permission set limited to Lead, Account, Opportunity. |
-| Service auth | Static API key; HTTP Basic for the dashboard | OIDC SSO for the dashboard (role: operator vs viewer), short-lived service tokens for the scheduler, keys rotated automatically. |
+| Service auth | Cloud Run IAM + static API key (role-scoped keys for the assistant); HTTP Basic for the dashboard | OIDC SSO for the dashboard (role: operator vs viewer), short-lived service tokens for the scheduler, keys rotated automatically. |
 | CRM clone UI | No login | Not deployed outside local/demo environments. |
-| Storage | SQLite | PostgreSQL with migrations (Alembic); the canonical store published to the warehouse (e.g. via CDC or a nightly snapshot). |
-| Scheduling | Manual, API or CLI | Scheduler (cron, Airflow, or a cloud scheduler) every 15 minutes, with alerting on `failed` runs and on open conflicts older than 24 h. |
+| Storage | SQLite locally; PostgreSQL supported and used on Cloud SQL in the pilot (`fde` branch) | Versioned migrations (Alembic); the canonical store published to the warehouse (e.g. via CDC or a nightly snapshot). |
+| Scheduling | Cloud Scheduler every 15 min + nightly reconcile in the pilot | Alerting on `failed` runs and on open conflicts older than 24 h (see `gcp-pilot.md`). |
 | Concurrency | In-process lock | Database advisory lock so two replicas never run at once. |
 | Volume | Per-record REST calls | Salesforce Composite API (up to 200 records per call) or Bulk API 2.0 above a few thousand records per run; the adapter interface already isolates this. |
 | Deletes | Not propagated | `queryAll` with `IsDeleted = true` to mark canonical records deleted; retention policy agreed with finance. |
@@ -31,3 +31,14 @@ The portfolio version is honest about being demo-grade in these places.
 - Correlation ids from the API call through to the CRM's API log.
 - Contract tests against recorded responses; replay evals as CI gates.
 - Repeatable schema initialisation (`python -m app.cli init-db`) and a post-deploy smoke test (`python -m app.cli smoke`).
+
+## AI features (fde branch)
+
+| Area | Pilot | Production |
+|---|---|---|
+| Model | Gemini on Vertex AI, model set by `VERTEX_MODEL` | Pin a model version; rerun `evals/ai_evals.py` on every model change |
+| Eval data | 13 synthetic documents, generated questions, 4 labelled conflicts | Customer-labelled sets (≥ 200 documents, real operator decisions), refreshed monthly |
+| Retrieval | BM25 over record summaries, index rebuilt per question | Vertex AI embeddings + hybrid search; incremental index updates after each sync |
+| Access control | Role per API key | Roles from SSO groups; record-level sharing rules mirrored from the CRM |
+| Agent | Proposals only; operator approves each | Same, plus auto-approve only for proposals above a confidence threshold that the customer signs off, with weekly sampling |
+| Cost | Token counts logged per call | Budgets and alerts per feature; cache answers for repeated questions |
